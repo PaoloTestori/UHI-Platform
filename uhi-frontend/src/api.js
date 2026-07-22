@@ -1,17 +1,20 @@
-// api.js — un solo posto per parlare col backend.
-// Centralizzare qui le chiamate significa che se l'indirizzo dell'API cambia
-// (es. in produzione), si modifica una riga sola, non sparsa nei componenti.
-
-// L'indirizzo dell'API: in sviluppo il server locale; in produzione lo si
-// imposta via variabile d'ambiente Vite (VITE_API_URL) senza toccare il codice.
-const BASE = import.meta.env.VITE_API_URL;
+// api.js — un solo posto per leggere i dati della piattaforma.
+// Centralizzare qui le chiamate significa che se cambia il modo di servire i
+// dati, si modifica una riga sola invece di inseguirla nei componenti.
+//
+// La piattaforma è STATICA: non c'è un'API viva: i dati sono file precalcolati
+// dentro uhi-frontend/public/data/, che Vite pubblica alla radice del sito.
+// BASE_URL vale "/" in produzione (o il sottopercorso, se un giorno pubblichi
+// sotto /uhi/). Finisce già con "/", quindi nei percorsi NON si rimette lo
+// slash iniziale prima di "data" (altrimenti "//data" verrebbe letto come host).
+const BASE = import.meta.env.BASE_URL;
 
 // URL di un'immagine overlay (usata direttamente come src, non fetch)
 export const overlayUrl = (name) => `${BASE}data/${name}`;
 
-// La lista delle città pronte
+// La lista delle città pronte (indice scritto da web_export.py)
 export async function getCatalog() {
-  const r = await fetch(`${BASE}/api/catalog.json`);
+  const r = await fetch(`${BASE}data/catalogo.json`);
   if (!r.ok) throw new Error("catalogo non disponibile");
   return r.json();
 }
@@ -24,11 +27,12 @@ export async function getCity(slug) {
 }
 
 // Il prodotto "aria" (isola di calore notturna da stazioni a terra).
-// È OPZIONALE: esiste solo per le città con copertura di stazioni, quindi un
-// 404 non è un errore ma una risposta legittima -> restituiamo null.
+// È OPZIONALE: esiste solo per le città con copertura di stazioni. Sullo statico
+// il file assente dà 404 -> nessuna aria -> null. In più alcuni host con
+// fallback SPA rispondono 200 servendo index.html: se non è JSON valido, null.
 export async function getAir(slug) {
-  const r = await fetch(`${BASE}/data/${slug}_air.json`);
-  if (!r.ok) return null;
+  const r = await fetch(`${BASE}data/${slug}_air.json`);
+  if (!r.ok) return null;                 // file assente = città senza aria
   try {
     return await r.json();
   } catch {
