@@ -1,0 +1,15 @@
+[build]
+  base = "uhi-frontend"
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "20"
+
+# Fallback SPA: le route lato client (es. /milano, quando aggiungerai il routing)
+# ricadono su index.html. I file reali in /data/* vengono serviti prima e questa
+# regola non li tocca — è anche il motivo per cui getAir gestisce il caso "200 ma HTML".
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

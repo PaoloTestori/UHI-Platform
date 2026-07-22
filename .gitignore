@@ -1,0 +1,33 @@
+# --- Python backend ---
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+
+web_data/
+*.tif
+*.tiff
+Arpa Citta/
+*.csv
+*.html
+step_*.md
+cache/
+output/
+
+# --- frontend ---
+uhi-frontend/node_modules/
+uhi-frontend/dist/
+uhi-frontend/.vite/
+uhi-frontend/public/
+
+# --- ambiente / segreti ---
+.env
+.env.*
+
+# --- IDE ---
+.idea/
+.vscode/
+
+# --- macOS ---
+.DS_Store
