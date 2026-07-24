@@ -19,28 +19,23 @@ opposte, perché guarda i tetti e non l'agglomerato:
 Con un raggio solo i due si invertono. Con due raggi si separano:
   raggio LOCALE (1 km)      -> il carattere del sito
   raggio AGGLOMERATO (5 km) -> se sei dentro o fuori la città diffusa
-È fisicamente motivato: l'UHI dell'aria è un fenomeno di strato limite, la sua
-scala è l'agglomerato, non l'isolato.
 
 LA REGOLA
-  urbana  : DENTRO il comune  E  costruito(1 km) >= SOGLIA_URB
-            -> nucleo denso. Il test sul comune è lo stesso della maschera
-               urbana del SUHII satellitare (costruito dentro il comune):
-               una stazione densa ma in un comune a sé (Rho, Corsico) è
-               conurbazione, non nucleo di Milano.
+  urbana  : DENTRO il comune  E  costruito(1 km) >= SOGLIA_URB   -> nucleo denso
   rurale  : FUORI dal comune  E  costruito(5 km) <= SOGLIA_AGGL
-            E costruito(1 km) <= SOGLIA_PAESE
-            -> campagna profonda, fuori dall'influenza dell'agglomerato.
-               Il secondo test evita di prendere il centro dei paesi densi.
+            E costruito(1 km) <= SOGLIA_PAESE                    -> campagna profonda
   esclusa : tutto il resto (periferie, verde urbano, periurbano).
-            NON è uno scarto: è ciò che, per definizione, non è un estremo.
 
-air.py NON cambia: legge solo urbana/rurale, quindi ignora le escluse da sé.
+ARCHITETTURA (source-agnostic). Il cuore — costruito a due raggi, test sul
+comune, filtro di quota — è indipendente dalla fonte: opera su una TABELLA
+CANONICA di stazioni con colonne (station_id, nome, lat, lon, quota) in gradi.
+Ogni rete ARPA fornisce un ADAPTER che produce quella tabella:
+  - load_stations_lombardia : le coordinate vivono nei dati aria (per idsensore)
+  - load_stations_arpae     : coordinate e quota già nel CSV derivato (Bologna)
+Aggiungere una regione = aggiungere un adapter, non toccare la classificazione.
 
 Modello "proponi e lascia correggere": la macchina scrive `classe` e i due
-punteggi; la colonna `override`, compilata a mano, VINCE sempre.
-
-Le coordinate arrivano dai dati ARPA (colonne lat/lng).
+punteggi; la colonna `override` in stazioni.csv, compilata a mano, VINCE sempre.
 """
 from __future__ import annotations
 
@@ -59,17 +54,8 @@ SOGLIA_PAESE = 0.50       # rete di sicurezza: non nel centro di un paese denso
 # Rete anti-montagna, non regolazione fine. Stessa tolleranza del filtro
 # altimetrico satellitare (cfg.elev_tolerance_m): scarta i riferimenti rurali
 # che stanno in un ALTRO regime (versante alpino, fondovalle, collina), dove il
-# divario misurerebbe orografia e non città.
-#
-# Perche' larga e non stretta. Su Milano (pianura) non esclude nessuna stazione:
-# le quote vanno da 97 a 215 m, tutte entro 150 m dalle urbane (~124 m). E' il
-# comportamento giusto — li' non c'e' nulla da correggere: il gruppo rurale e'
-# gia' bilanciato in quota (134 m contro 124) e il bias sul divario vale -0.06 C.
-# Una tolleranza stretta (+/-50 m) invece scarterebbe Arconate accusando la quota
-# di un raffreddamento che per il 76% viene dal suolo asciutto dell'alta pianura,
-# e sbilancerebbe il riferimento verso la bassa pianura irrigua (piu' mite).
-# Il filtro serve dove il dislivello cambia regime: Torino (Alpi a 20 km, una
-# rurale a 500 m contro 240 = 1.7 C di solo dislivello), Firenze, Genova, Bolzano.
+# divario misurerebbe orografia e non città. Su Milano (pianura) non esclude
+# nessuno; su Bologna, con l'Appennino subito a sud, per la prima volta morde.
 TOLLERANZA_QUOTA_M = 150.0
 
 
@@ -84,8 +70,7 @@ def built_fraction(values: np.ndarray, xs: np.ndarray, ys: np.ndarray,
                    built_class: int = BUILT_CLASS) -> float:
     """Frazione di pixel 'costruito' entro `radius_m` dalla stazione (sx, sy),
     in coordinate metriche UTM. Ritaglia prima una finestra quadrata attorno
-    alla stazione: col raggio da 5 km, lavorare sull'intera griglia sarebbe
-    inutilmente pesante. Core puro, testabile senza rete."""
+    alla stazione. Core puro, testabile senza rete."""
     ix = np.abs(xs - sx) <= radius_m
     iy = np.abs(ys - sy) <= radius_m
     if not ix.any() or not iy.any():
@@ -107,7 +92,7 @@ def classify_one(f_loc: float, f_aggl: float, dentro_comune: bool,
     """La regola dei due estremi. Core puro: nessuna rete, facile da testare.
 
     dq = quota della stazione MENO la quota media delle urbane, in metri.
-    Se None (nessuna quota nei dati), il filtro altimetrico non si applica.
+    Se None (nessuna quota), il filtro altimetrico non si applica.
     """
     if f_loc != f_loc or f_aggl != f_aggl:          # NaN: dati mancanti
         return "esclusa"
@@ -121,14 +106,56 @@ def classify_one(f_loc: float, f_aggl: float, dentro_comune: bool,
     return "esclusa"                                 # tutto ciò che sta in mezzo
 
 
+# ---------------------------------------------------------------------------
+# ADAPTER PER FONTE: producono la tabella canonica (station_id, nome, lat, lon, quota)
+# ---------------------------------------------------------------------------
+
 def station_coordinates(recent: pd.DataFrame) -> pd.DataFrame:
-    """Estrae le stazioni distinte con coordinate (e quota) dai dati ARPA."""
+    """(ARPA Lombardia) Estrae le stazioni distinte con coordinate dai dati aria."""
     cols = ["lat", "lng"]
     for c in ("quota", "nomestazione"):
         if c in recent.columns:
             cols.append(c)
     return recent.groupby("idsensore")[cols].first().reset_index()
 
+
+def load_stations_lombardia(citta: str, stazioni_csv: str = "stazioni.csv",
+                            data_dir: str = ".") -> pd.DataFrame:
+    """Adapter ARPA Lombardia: in questa rete le coordinate NON stanno in un
+    registro, ma dentro i dati aria (una lat/lng per idsensore)."""
+    from air import load_stations, load_city_air_data
+    stations = load_stations(citta, stazioni_csv)
+    recent, _ = load_city_air_data(citta, stations, data_dir)
+    st = station_coordinates(recent)
+    return pd.DataFrame({
+        "station_id": st.idsensore.astype(str),
+        "nome": st["nomestazione"] if "nomestazione" in st.columns else "",
+        "lat": st.lat.astype(float),
+        "lon": st.lng.astype(float),                 # Lombardia usa 'lng' -> canonico 'lon'
+        "quota": st["quota"].astype(float) if "quota" in st.columns else np.nan,
+    })
+
+
+def load_stations_arpae(raw_csv: str) -> pd.DataFrame:
+    """Adapter ARPAE Emilia-Romagna: coordinate e quota sono gia' nel CSV
+    derivato da air.py (es. stazioni_bologna.csv). Identita' stabile = rete +
+    coordinate, perche' idsensore non esiste e i nomi possono cambiare."""
+    df = pd.read_csv(raw_csv)
+    sid = (df.network.astype(str) + ":" +
+           df.lon.map(lambda v: f"{v:.5f}") + ":" +
+           df.lat.map(lambda v: f"{v:.5f}"))
+    return pd.DataFrame({
+        "station_id": sid,
+        "nome": df.nome.fillna(""),
+        "lat": df.lat.astype(float),
+        "lon": df.lon.astype(float),
+        "quota": df.quota.astype(float),
+    })
+
+
+# ---------------------------------------------------------------------------
+# CORE GENERICO: classifica una tabella canonica, qualunque sia la fonte
+# ---------------------------------------------------------------------------
 
 def _worldcover_utm(bbox: tuple, epsg: int):
     """Scarica ESA WorldCover per il bbox e lo riproietta in UTM (10 m).
@@ -154,35 +181,106 @@ def _worldcover_utm(bbox: tuple, epsg: int):
     return da.values, da.x.values, da.y.values
 
 
-def _write_back(stazioni_csv: str, citta: str, res: pd.DataFrame) -> pd.DataFrame:
+def classify_stations(stations: pd.DataFrame, city_query: str,
+                      raggio_locale: float = RAGGIO_LOCALE_M,
+                      raggio_aggl: float = RAGGIO_AGGL_M,
+                      soglia_urb: float = SOGLIA_URB,
+                      soglia_aggl: float = SOGLIA_AGGL,
+                      soglia_paese: float = SOGLIA_PAESE,
+                      tolleranza_quota: float = TOLLERANZA_QUOTA_M) -> pd.DataFrame:
+    """Individua i due estremi da una tabella CANONICA di stazioni
+    (station_id, nome, lat, lon, quota, in gradi). Nessun accoppiamento alla
+    fonte: Lombardia e ARPAE producono la stessa tabella e passano di qui."""
+    from pyproj import Transformer
+    from shapely.geometry import Point
+    from config import DEFAULT
+    from geometry import resolve_city
+
+    if stations.empty:
+        raise ValueError("Nessuna stazione da classificare")
+
+    # il confine del comune: lo stesso poligono OSM della pipeline SUHII
+    geom = resolve_city(city_query, DEFAULT)
+    comune = geom.city_4326.geometry.union_all()
+
+    # bbox che copre TUTTE le stazioni + margine >= raggio piu' grande
+    pad = max(0.02, raggio_aggl * 1.4 / 78000)       # gradi, prudente alle latitudini IT
+    bbox = (stations.lon.min() - pad, stations.lat.min() - pad,
+            stations.lon.max() + pad, stations.lat.max() + pad)
+    epsg = _utm_epsg(float(stations.lon.mean()), float(stations.lat.mean()))
+
+    values, xs, ys = _worldcover_utm(bbox, epsg)
+    tr = Transformer.from_crs("EPSG:4326", f"EPSG:{epsg}", always_xy=True)
+
+    # --- 1a passata: land cover + comune (senza filtro di quota) -----------
+    righe = []
+    for r in stations.itertuples():
+        sx, sy = tr.transform(float(r.lon), float(r.lat))
+        f_loc = built_fraction(values, xs, ys, sx, sy, raggio_locale)
+        f_aggl = built_fraction(values, xs, ys, sx, sy, raggio_aggl)
+        dentro = comune.contains(Point(float(r.lon), float(r.lat)))
+        righe.append({
+            "station_id": str(r.station_id),
+            "nome": r.nome,
+            "score": f_loc,                          # costruito a raggio locale
+            "score_aggl": f_aggl,                    # costruito a scala agglomerato
+            "quota": float(r.quota) if r.quota == r.quota else float("nan"),
+            "dentro_comune": bool(dentro),
+            "auto": classify_one(f_loc, f_aggl, dentro, None,
+                                 soglia_urb, soglia_aggl, soglia_paese),
+        })
+    res = pd.DataFrame(righe)
+
+    # --- 2a passata: filtro altimetrico sulle candidate rurali -------------
+    # La quota di riferimento e' la media delle URBANE, quindi serve la prima
+    # passata per conoscerla (stesso schema del filtro satellitare).
+    q_urb = res.loc[res.auto == "urbana", "quota"].mean()
+    res["dq"] = res.quota - q_urb
+    if q_urb == q_urb:                               # esiste una quota urbana di riferimento
+        res["auto"] = [
+            classify_one(x.score, x.score_aggl, x.dentro_comune, x.dq,
+                         soglia_urb, soglia_aggl, soglia_paese, tolleranza_quota)
+            for x in res.itertuples()
+        ]
+
+    return res.sort_values("score", ascending=False)
+
+
+def _write_back(stazioni_csv: str, citta: str, res: pd.DataFrame,
+                fonte_default: str = "") -> pd.DataFrame:
     """Aggiorna stazioni.csv per una città: aggiorna le righe esistenti e
-    AGGIUNGE le stazioni non ancora presenti. L'override, se c'è, vince."""
-    df = pd.read_csv(stazioni_csv, dtype={"idsensore": str})
+    AGGIUNGE le stazioni nuove. L'override, se c'è, vince. La colonna 'idsensore'
+    ospita l'identita' canonica (intero per Lombardia, stringa rete:lon:lat per ARPAE)."""
+    try:
+        df = pd.read_csv(stazioni_csv, dtype={"idsensore": str})
+    except FileNotFoundError:
+        df = pd.DataFrame(columns=["citta", "idsensore", "nome", "classe",
+                                   "riferimento", "fonte", "score", "override",
+                                   "score_aggl"])
     for col in ("classe", "score", "score_aggl", "override", "nome",
-                "riferimento", "fonte"):
+                "riferimento", "fonte", "citta", "idsensore"):
         if col not in df.columns:
             df[col] = ""
-        # queste colonne ospitano sia testo (classe) sia numeri (score): senza
-        # object, pandas inchioda una colonna nuova a dtype str e rifiuta i float.
         df[col] = df[col].astype(object)
 
-    mask = df.citta.str.strip().str.lower() == citta.strip().lower()
-    fonte = df.loc[mask, "fonte"].dropna()
-    fonte = fonte.iloc[0] if not fonte.empty else ""
-    noti = set(df.loc[mask, "idsensore"])
+    mask = df.citta.astype(str).str.strip().str.lower() == citta.strip().lower()
+    fonte_esistente = df.loc[mask, "fonte"].dropna()
+    fonte = (str(fonte_esistente.iloc[0]) if not fonte_esistente.empty
+             and str(fonte_esistente.iloc[0]).strip() else fonte_default)
+    noti = set(df.loc[mask, "idsensore"].astype(str))
 
-    for _, r in res.iterrows():
-        sid = str(r.idsensore)
+    for r in res.itertuples():
+        sid = str(r.station_id)
         if sid in noti:
-            idx = df[mask & (df.idsensore == sid)].index[0]
-        else:                                   # stazione nuova: la aggiungo
+            idx = df[mask & (df.idsensore.astype(str) == sid)].index[0]
+        else:                                        # stazione nuova: la aggiungo
             idx = len(df)
             df.loc[idx] = {c: "" for c in df.columns}
             df.at[idx, "citta"] = citta
             df.at[idx, "idsensore"] = sid
             df.at[idx, "fonte"] = fonte
-        if r.get("nome") and not str(df.at[idx, "nome"]).strip():
-            df.at[idx, "nome"] = r["nome"]
+        if getattr(r, "nome", "") and not str(df.at[idx, "nome"]).strip():
+            df.at[idx, "nome"] = r.nome
         df.at[idx, "score"] = "" if r.score != r.score else round(float(r.score), 2)
         df.at[idx, "score_aggl"] = ("" if r.score_aggl != r.score_aggl
                                     else round(float(r.score_aggl), 2))
@@ -194,92 +292,60 @@ def _write_back(stazioni_csv: str, citta: str, res: pd.DataFrame) -> pd.DataFram
     return df
 
 
-def classify_city(citta: str, stazioni_csv: str = "stazioni.csv",
-                  data_dir: str = ".",
+def classify_city(citta: str, source: str = "lombardia", *,
+                  stazioni_csv: str = "stazioni.csv", data_dir: str = ".",
+                  raw_csv: str | None = None, city_query: str | None = None,
+                  fonte: str | None = None,
                   raggio_locale: float = RAGGIO_LOCALE_M,
                   raggio_aggl: float = RAGGIO_AGGL_M,
                   soglia_urb: float = SOGLIA_URB,
                   soglia_aggl: float = SOGLIA_AGGL,
                   soglia_paese: float = SOGLIA_PAESE,
-                  tolleranza_quota: float = TOLLERANZA_QUOTA_M,
-                  city_query: str | None = None) -> pd.DataFrame:
-    """Individua i due estremi (nucleo denso / campagna profonda) e aggiorna il CSV."""
-    from pyproj import Transformer
-    from shapely.geometry import Point
+                  tolleranza_quota: float = TOLLERANZA_QUOTA_M) -> pd.DataFrame:
+    """Orchestratore: sceglie l'adapter per fonte, classifica, aggiorna il CSV."""
+    if source == "lombardia":
+        stations = load_stations_lombardia(citta, stazioni_csv, data_dir)
+        fonte = fonte or "arpa_lombardia"
+    elif source == "arpae":
+        if raw_csv is None:
+            raise ValueError("source='arpae' richiede raw_csv (es. 'stazioni_bologna.csv')")
+        stations = load_stations_arpae(raw_csv)
+        fonte = fonte or "arpae_emilia"
+    else:
+        raise ValueError(f"fonte sconosciuta: {source!r} (attese: 'lombardia', 'arpae')")
 
-    from air import load_stations, load_city_air_data
-    from config import DEFAULT
-    from geometry import resolve_city
-
-    stations = load_stations(citta, stazioni_csv)
-    recent, _ = load_city_air_data(citta, stations, data_dir)
-    st = station_coordinates(recent)
-    if st.empty:
-        raise ValueError(f"Nessuna coordinata stazione per '{citta}'")
-
-    # il confine del comune: lo stesso poligono OSM della pipeline SUHII
-    geom = resolve_city(city_query or f"{citta}, Italy", DEFAULT)
-    comune = geom.city_4326.geometry.union_all()
-
-    # bbox che copre TUTTE le stazioni + margine >= raggio piu' grande: senza,
-    # le stazioni lontane (Arconate, Magenta) resterebbero senza punteggio.
-    pad = max(0.02, raggio_aggl * 1.4 / 78000)   # gradi, prudente alle latitudini IT
-    bbox = (st.lng.min() - pad, st.lat.min() - pad,
-            st.lng.max() + pad, st.lat.max() + pad)
-    epsg = _utm_epsg(float(st.lng.mean()), float(st.lat.mean()))
-
-    values, xs, ys = _worldcover_utm(bbox, epsg)
-    tr = Transformer.from_crs("EPSG:4326", f"EPSG:{epsg}", always_xy=True)
-
-    # --- 1a passata: land cover + comune (senza filtro di quota) -----------
-    righe = []
-    for _, r in st.iterrows():
-        sx, sy = tr.transform(float(r.lng), float(r.lat))
-        f_loc = built_fraction(values, xs, ys, sx, sy, raggio_locale)
-        f_aggl = built_fraction(values, xs, ys, sx, sy, raggio_aggl)
-        dentro = comune.contains(Point(float(r.lng), float(r.lat)))
-        righe.append({
-            "idsensore": str(r.idsensore),
-            "nome": r.get("nomestazione", ""),
-            "score": f_loc,             # costruito a raggio locale
-            "score_aggl": f_aggl,       # costruito a scala agglomerato
-            "quota": float(r.quota) if "quota" in st.columns else float("nan"),
-            "dentro_comune": bool(dentro),
-            "auto": classify_one(f_loc, f_aggl, dentro, None,
-                                 soglia_urb, soglia_aggl, soglia_paese),
-        })
-    res = pd.DataFrame(righe)
-
-    # --- 2a passata: filtro altimetrico sulle candidate rurali -------------
-    # La quota di riferimento e' la media delle URBANE, quindi serve la prima
-    # passata per conoscerla: stesso schema del filtro satellitare (quota media
-    # urbana, poi si scartano i riferimenti rurali troppo lontani da quella).
-    q_urb = res.loc[res.auto == "urbana", "quota"].mean()
-    res["dq"] = res.quota - q_urb
-    if q_urb == q_urb:                      # esiste una quota urbana di riferimento
-        res["auto"] = [
-            classify_one(x.score, x.score_aggl, x.dentro_comune, x.dq,
-                         soglia_urb, soglia_aggl, soglia_paese, tolleranza_quota)
-            for x in res.itertuples()
-        ]
-
-    res = res.sort_values("score", ascending=False)
-    _write_back(stazioni_csv, citta, res)
+    res = classify_stations(
+        stations, city_query or f"{citta}, Italy",
+        raggio_locale, raggio_aggl, soglia_urb, soglia_aggl,
+        soglia_paese, tolleranza_quota,
+    )
+    _write_back(stazioni_csv, citta, res, fonte_default=fonte)
     return res
 
 
 if __name__ == "__main__":
-    res = classify_city("Milano")
-    print(f"\nI due estremi (Oke) — {len(res)} stazioni esaminate")
+    import sys
+
+    # uso: python classify_stations.py [citta] [source]
+    #   python classify_stations.py Bologna arpae     (usa stazioni_bologna.csv)
+    #   python classify_stations.py Milano  lombardia
+    citta = sys.argv[1] if len(sys.argv) > 1 else "Bologna"
+    source = sys.argv[2] if len(sys.argv) > 2 else "arpae"
+    extra = {"raw_csv": "stazioni_bologna.csv"} if source == "arpae" else {}
+
+    res = classify_city(citta, source=source, **extra)
+
+    print(f"\nI due estremi (Oke) — {citta} [{source}] — {len(res)} stazioni")
     print(f"  nucleo denso     : dentro il comune e costruito(1 km) >= {SOGLIA_URB:.0%}")
     print(f"  campagna profonda: fuori dal comune e costruito(5 km) <= {SOGLIA_AGGL:.0%}\n")
-    print("%-26s %7s %7s %-7s %s" % ("stazione", "1 km", "5 km", "dove", "classe"))
-    print("-" * 62)
+    print("%-26s %7s %7s %-7s %6s %s" % ("stazione", "1 km", "5 km", "dove", "quota", "classe"))
+    print("-" * 70)
     for _, r in res.iterrows():
         p1 = " n/d" if r.score != r.score else f"{r.score:4.0%}"
         p5 = " n/d" if r.score_aggl != r.score_aggl else f"{r.score_aggl:4.0%}"
         dove = "dentro" if r.dentro_comune else "fuori"
-        print("%-26s %7s %7s %-7s %s" % (str(r.nome)[:26], p1, p5, dove, r.auto))
+        q = "  n/d" if r.quota != r.quota else f"{r.quota:5.0f}"
+        print("%-26s %7s %7s %-7s %6s %s" % (str(r.nome)[:26], p1, p5, dove, q, r.auto))
     print("\nConteggio:", dict(res.auto.value_counts()))
-    print("\nControlla i due punteggi: se una stazione ti sembra mal classificata,")
-    print("scrivi la classe giusta nella colonna 'override' di stazioni.csv.")
+    print("\nStazioni su acqua (canali, fiumi) e casi ambigui: correggi la colonna")
+    print("'override' di stazioni.csv — l'acqua smorza il raffreddamento notturno.")
