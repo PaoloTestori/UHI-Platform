@@ -5,21 +5,9 @@ Distinto dal SUHII satellitare: quello è temperatura di SUPERFICIE (diurna),
 questo è temperatura dell'ARIA (l'isola di calore dell'aria è notturna). Sono
 due facce complementari, da tenere separate.
 
-Per ogni città con copertura di stazioni produce <slug>_air.json con:
-  - la serie giornaliera aggregata urbano vs rurale (min e max) del mese scelto
-  - la climatologia storica di giugno da una stazione di riferimento di lungo
-    periodo (media mensile per anno + notti tropicali per anno)
-  - i numeri sintetici: divario notturno, divario diurno, anomalia dell'anno
-
-Due filosofie di aggregazione, entrambe corrette:
-  - MESE recente: si aggregano TUTTE le stazioni urbane vs rurali (contrasto
-    spaziale attuale; tutte trasmettono adesso).
-  - STORIA: UNA stazione di riferimento di lungo periodo (omogeneità su decenni;
-    aggregare una rete che cambia ogni anno introdurrebbe salti spuri).
-
 Il core (build_air) è agnostico alla fonte: riceve tabelle giornaliere già
 nella forma standard (data, idsensore, mean, max, min). Come si ottengono quei
-CSV (ARPA Lombardia, altra ARPA regionale, Open-Meteo...) è a monte, per fonte.
+CSV (ARPA Lombardia, ARPAE Emilia-Romagna, Open-Meteo...) è a monte, per fonte.
 """
 from __future__ import annotations
 import os
@@ -56,7 +44,6 @@ def load_stations(citta: str, csv_path: str = "stazioni.csv") -> dict:
     rural = st[st.classe == "rurale"].idsensore.tolist()
     rif = st[st.riferimento.fillna("") == "storico"].idsensore
     reference = rif.iloc[0] if not rif.empty else (urban[0] if urban else None)
-    # la fonte è un attributo della città (costante sulle sue righe)
     fonte = None
     if "fonte" in st.columns and st.fonte.notna().any():
         fonte = st.fonte.dropna().iloc[0]
@@ -71,12 +58,7 @@ def _daily_class(df: pd.DataFrame, ids: list[str]) -> pd.DataFrame:
 
 def _station_gap_error(df: pd.DataFrame, stations: dict) -> float:
     """Errore standard del divario notturno, dalla dispersione FRA le stazioni.
-
-    Per ogni stazione si prende la sua minima media del mese; dentro ciascun
-    gruppo (urbano/rurale) la deviazione standard fra stazioni, diviso radice(n),
-    dà l'errore standard della media di gruppo. I due si combinano in quadratura.
-    Con una sola stazione in un gruppo l'errore non è stimabile: ritorna NaN.
-    """
+    Con una sola stazione in un gruppo l'errore non è stimabile: ritorna NaN."""
     import numpy as np
 
     def se(ids: list[str]) -> float:
@@ -103,17 +85,10 @@ def build_air(recent: pd.DataFrame, storico: pd.DataFrame, stations: dict,
     rur = _daily_class(m, stations["rural"])
     daily = urb.join(rur, lsuffix="_urb", rsuffix="_rur", how="outer").sort_index()
 
-    gap_notturno = (daily.tmin_urb - daily.tmin_rur).mean()   # città più calda di notte
-    gap_diurno = (daily.tmax_urb - daily.tmax_rur).mean()     # di giorno il contrasto è minore
-
-    # le due componenti del divario: le minime medie del mese, urbana e rurale
+    gap_notturno = (daily.tmin_urb - daily.tmin_rur).mean()
+    gap_diurno = (daily.tmax_urb - daily.tmax_rur).mean()
     urb_min_mean = daily.tmin_urb.mean()
     rur_min_mean = daily.tmin_rur.mean()
-
-    # incertezza del divario: nasce dalla dispersione FRA le stazioni (non fra i
-    # giorni). Con poche stazioni per gruppo, il divario dipende da quali stazioni
-    # capitano; l'errore standard di ciascuna media di gruppo lo quantifica, e i
-    # due si combinano in quadratura. È il ±0.4 che rende onesto il numero.
     gap_err = _station_gap_error(m, stations)
 
     daily_list = [
@@ -132,12 +107,11 @@ def build_air(recent: pd.DataFrame, storico: pd.DataFrame, stations: dict,
                    notti=("min", lambda x: int((x >= notte_trop).sum())),
                    giorni=("mean", "count"))
               .reset_index())
-    ann = ann[ann.giorni >= min_giorni]     # solo i mesi quasi completi
+    ann = ann[ann.giorni >= min_giorni]
 
     storico_list = [{"anno": int(a), "media": _r(md), "notti_trop": int(n)}
                     for a, md, n in zip(ann.anno, ann.media, ann.notti)]
 
-    # dove cade l'anno corrente rispetto al passato
     passato = ann[ann.anno < year]
     media_clima = passato.media.mean() if not passato.empty else float("nan")
     cur = ann[ann.anno == year]
@@ -154,17 +128,14 @@ def build_air(recent: pd.DataFrame, storico: pd.DataFrame, stations: dict,
         "month": month, "year": year,
         "n_urban": len(stations["urban"]), "n_rural": len(stations["rural"]),
         "reference_station": stations["reference"],
-        # numeri firma
         "gap_notturno": _r(gap_notturno), "gap_diurno": _r(gap_diurno),
-        "gap_err": _r(gap_err),                        # incertezza del divario (±)
-        "urb_min_mean": _r(urb_min_mean),              # componente urbana del divario
-        "rur_min_mean": _r(rur_min_mean),              # componente rurale del divario
+        "gap_err": _r(gap_err),
+        "urb_min_mean": _r(urb_min_mean), "rur_min_mean": _r(rur_min_mean),
         "media_clima": _r(media_clima), "anomalia": anomalia,
         "percentile": percentile, "rank": rank,
         "anni_totali": int(len(ann)), "notti_anno": notti_anno,
-        # serie per i grafici
-        "daily": daily_list,        # grafico a bande urbano vs rurale
-        "storico": storico_list,    # istogrammi: media giugno + notti tropicali
+        "daily": daily_list,
+        "storico": storico_list,
     }
 
 
@@ -177,17 +148,13 @@ def export_air(air: dict, out_dir: str = "web_data") -> str:
     return path
 
 
-# --- adattatori per fonte (non per città) ----------------------------------
-# Ogni adattatore parla la lingua locale della sua ARPA in ingresso e restituisce
-# SEMPRE la forma standard (data, idsensore, mean, max, min). Un adattatore per
-# FONTE/regione serve tutte le città di quella regione: uno solo per la Lombardia
-# copre Milano, Bergamo, Brescia... Aggiungere una città in una regione già
-# coperta = zero codice (una riga in stazioni.csv).
+# ===========================================================================
+# ADATTATORI PER FONTE (non per città)
+# ===========================================================================
 
 def load_arpa_lombardia(citta: str, stations: dict | None = None,
                         data_dir: str = ".") -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Adattatore ARPA Lombardia. Legge i CSV per convenzione di nome:
-    arpa_<slug>_giornaliero.csv (mese recente) e arpa_<slug>_storico.csv (serie)."""
+    """Adattatore ARPA Lombardia. CSV gia' giornalieri per convenzione di nome."""
     slug = _slug(citta)
     recent = pd.read_csv(os.path.join(data_dir, f"arpa_{slug}_giornaliero.csv"),
                          parse_dates=["data"])
@@ -198,19 +165,175 @@ def load_arpa_lombardia(citta: str, stations: dict | None = None,
     return recent, storico
 
 
+# --- ARPAE Emilia-Romagna: mensili regionali JSONL, aggregati da noi ---------
+ARPAE_STORICO = "https://dati-simc.arpae.it/opendata/osservati/meteo/storico"
+ARPAE_TZ = "Europe/Rome"
+B_TEMP = "B12101"                     # temperatura aria (kelvin), livello 2 m
+
+
+def _arpae_mesi(anno_da: int, anno_a: int) -> list[str]:
+    """Etichette 'YYYY-MM' dei mesi estivi (giu-lug-ago) nel range di anni."""
+    return [f"{a}-{m:02d}" for a in range(anno_da, anno_a + 1) for m in (6, 7, 8)]
+
+
+def _arpae_chiave(lon: float, lat: float) -> str:
+    """Identita' della stazione = coordinate a 5 decimali (~1 m). Niente network:
+    la rete puo' cambiare (simnbo->simnpr), le coordinate no. UNA sola definizione."""
+    return f"{lon:.5f}:{lat:.5f}"
+
+
+def _arpae_scarica(mese: str, cache_dir: str, tentativi: int = 3) -> str | None:
+    """Scarica un mensile in cache, atomico (.part -> rename) e con ritenti."""
+    import urllib.request, ssl, certifi, time
+
+    os.makedirs(cache_dir, exist_ok=True)
+    dst = os.path.join(cache_dir, f"{mese}.json.gz")
+    if os.path.exists(dst) and os.path.getsize(dst) > 0:
+        return dst
+
+    url = f"{ARPAE_STORICO}/{mese}.json.gz"
+    ctx = ssl.create_default_context(cafile=certifi.where())
+    tmp = dst + ".part"
+    ultimo = None
+    for k in range(1, tentativi + 1):
+        try:
+            with urllib.request.urlopen(url, context=ctx, timeout=180) as r:
+                atteso = r.headers.get("Content-Length")
+                data = r.read()
+            if atteso is not None and len(data) != int(atteso):
+                raise IOError(f"troncato: {len(data)}/{atteso} byte")
+            with open(tmp, "wb") as f:
+                f.write(data)
+            os.replace(tmp, dst)
+            return dst
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                print(f"[arpae] {mese}: assente (404)")
+                return None
+            ultimo = e
+        except Exception as e:
+            ultimo = e
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        if k < tentativi:
+            time.sleep(2 * k)
+    print(f"[arpae] {mese}: fallito dopo {tentativi} tentativi ({ultimo})")
+    return None
+
+
+def _arpae_estrai(path: str, tenere: set[str]) -> pd.DataFrame:
+    """Legge un mensile gzip in streaming, tiene solo le stazioni in `tenere`,
+    estrae la T ISTANTANEA a 2 m (kelvin->C). Righe: (idsensore, ts_utc, temp_c).
+
+    Le stazioni ARPAE espongono B12101 come istantanea (timerange [254,0,0]),
+    non come media 15-min: quello e' il blocco da tenere."""
+    import gzip
+
+    righe = []
+    with gzip.open(path, "rt", encoding="utf-8") as f:
+        for r in f:
+            try:
+                rec = json.loads(r)
+            except json.JSONDecodeError:
+                continue
+            lon, lat = rec.get("lon"), rec.get("lat")
+            if lon is None or lat is None:
+                continue
+            sid = _arpae_chiave(lon / 1e5, lat / 1e5)   # chiave a sole coordinate
+            if sid not in tenere:
+                continue
+            for b in rec.get("data", []):
+                lvl, tr = b.get("level"), b.get("timerange")
+                if not lvl or lvl[0] != 103 or lvl[1] != 2000:   # 2 m dal suolo
+                    continue
+                if not tr or tr[0] != 254:                       # dato ISTANTANEO
+                    continue
+                v = b.get("vars", {}).get(B_TEMP, {}).get("v")
+                if v is None or not (223.15 <= v <= 323.15):     # range fisico (K)
+                    continue
+                righe.append((sid, rec["date"], v - 273.15))
+                break
+    return pd.DataFrame(righe, columns=["idsensore", "ts_utc", "temp_c"])
+
+
+def _arpae_giornaliero(sub: pd.DataFrame) -> pd.DataFrame:
+    """Da istantanei a giornaliero, coerente con ARPA Lombardia:
+    (1) medie orarie; (2) min/max/media di quelle sul giorno solare locale."""
+    if sub.empty:
+        return pd.DataFrame(columns=["data", "idsensore", "mean", "max", "min", "count"])
+
+    local = pd.to_datetime(sub.ts_utc, utc=True).dt.tz_convert(ARPAE_TZ)
+    sub = sub.assign(
+        ora=local.dt.floor("h").dt.tz_localize(None),
+        giorno=local.dt.normalize().dt.tz_localize(None),
+    )
+    orarie = (sub.groupby(["idsensore", "giorno", "ora"])["temp_c"]
+                 .mean().rename("t_ora").reset_index())
+    gg = (orarie.groupby(["idsensore", "giorno"])
+                .agg(mean=("t_ora", "mean"), min=("t_ora", "min"),
+                     max=("t_ora", "max"), count=("t_ora", "count"))
+                .reset_index()
+                .rename(columns={"giorno": "data"}))
+    gg["data"] = pd.to_datetime(gg["data"])
+    return gg[["data", "idsensore", "mean", "max", "min", "count"]]
+
+
+def load_arpae_emilia(citta: str, stations: dict,
+                      data_dir: str = ".", forza: bool = False
+                      ) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Adattatore ARPAE. Prima esecuzione: costruisce i due CSV dai mensili
+    regionali. Successive: li rilegge (a meno di forza=True)."""
+    slug = _slug(citta)
+    giorno_csv = os.path.join(data_dir, f"arpa_{slug}_giornaliero.csv")
+    storico_csv = os.path.join(data_dir, f"arpa_{slug}_storico.csv")
+
+    if not forza and os.path.exists(giorno_csv) and os.path.exists(storico_csv):
+        print(f"[arpae] {slug}: rileggo i CSV esistenti (forza=True per rigenerare)")
+        recent = pd.read_csv(giorno_csv, parse_dates=["data"])
+        storico = pd.read_csv(storico_csv, parse_dates=["data"])
+        recent["idsensore"] = recent.idsensore.astype(str)
+        storico["idsensore"] = storico.idsensore.astype(str)
+        return recent, storico
+
+    print(f"[arpae] {slug}: rigenero dai mensili (forza={forza})")
+    cache_dir = os.path.join(data_dir, "cache_arpae")
+    tenere = set(stations["urban"]) | set(stations["rural"])
+    if stations.get("reference"):
+        tenere.add(stations["reference"])
+
+    def raccogli(mesi: list[str]) -> pd.DataFrame:
+        parti = []
+        for mese in mesi:
+            path = _arpae_scarica(mese, cache_dir)
+            if path is None:
+                continue
+            sub = _arpae_estrai(path, tenere)
+            if not sub.empty:
+                parti.append(_arpae_giornaliero(sub))
+        cols = ["data", "idsensore", "mean", "max", "min", "count"]
+        return pd.concat(parti, ignore_index=True) if parti else pd.DataFrame(columns=cols)
+
+    recent = raccogli(_arpae_mesi(2026, 2026))
+    storico = raccogli(_arpae_mesi(2006, 2026))
+
+    recent.to_csv(giorno_csv, index=False)
+    storico[["idsensore", "data", "mean", "min", "max"]].to_csv(storico_csv, index=False)
+    recent["idsensore"] = recent.idsensore.astype(str)
+    storico["idsensore"] = storico.idsensore.astype(str)
+    return recent, storico
+
+
 # il registry: una stringa di config (fonte) sceglie quale adattatore eseguire
 SOURCES = {
     "arpa_lombardia": load_arpa_lombardia,
-    # "arpa_piemonte": load_arpa_piemonte,   # <- si aggiunge qui, una riga
-    # "arpa_emilia":   load_arpa_emilia,
+    "arpae_emilia":   load_arpae_emilia,
+    # "arpa_piemonte": load_arpa_piemonte,
 }
 
 
-def load_city_air_data(citta: str, stations: dict,
-                       data_dir: str = ".") -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Sceglie l'adattatore giusto in base alla fonte della città e lo chiama.
-    Il codice qui NON sa nulla delle singole ARPA: legge la fonte, prende la
-    funzione dal registry, la esegue."""
+def load_city_air_data(citta: str, stations: dict, data_dir: str = ".",
+                       forza: bool = False) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Sceglie l'adattatore in base alla fonte della città e lo chiama."""
     fonte = stations.get("fonte")
     if fonte not in SOURCES:
         raise ValueError(
@@ -218,17 +341,47 @@ def load_city_air_data(citta: str, stations: dict,
             f"Fonti disponibili: {list(SOURCES)}. "
             f"Aggiungi load_<fonte> e registralo in SOURCES."
         )
-    return SOURCES[fonte](citta, stations, data_dir)
+    adapter = SOURCES[fonte]
+    # solo gli adapter che lo supportano ricevono 'forza' (ARPAE si', Lombardia no)
+    if fonte == "arpae_emilia":
+        return adapter(citta, stations, data_dir, forza=forza)
+    return adapter(citta, stations, data_dir)
 
 
 if __name__ == "__main__":
-    citta = "Milano"
+    import sys
+
+    citta = sys.argv[1] if len(sys.argv) > 1 else "Milano"
+    # forza=True durante il debug dell'adapter ARPAE; per Milano e' ignorato
+    forza = "--rigenera" in sys.argv or citta.lower() == "bologna"
+
     stations = load_stations(citta)
-    recent, storico = load_city_air_data(citta, stations)   # sceglie l'adattatore
+    recent, storico = load_city_air_data(citta, stations, forza=forza)
+
+    print(f"\n[{citta}] fonte={stations['fonte']} | "
+          f"urbane={len(stations['urban'])} rurali={len(stations['rural'])}")
+    if len(recent):
+        print(f"recent: {len(recent)} righe, {recent.data.min()} -> {recent.data.max()}")
+        for mese, anno in ((6, 2026), (7, 2025)):
+            q = recent[(recent.data.dt.month == mese) & (recent.data.dt.year == anno)]
+            print(f"  {mese:02d}/{anno}: {len(q)} righe, {q.idsensore.nunique()} stazioni")
+    else:
+        print("recent VUOTO")
+
     air = build_air(recent, storico, stations, slug=_slug(citta), name=citta)
     path = export_air(air)
-    print(f"Aria {citta} (fonte: {stations['fonte']}): "
-          f"divario notturno {air['gap_notturno']:+.1f}°C, diurno {air['gap_diurno']:+.1f}°C")
-    print(f"Giugno {air['year']}: anomalia {air['anomalia']:+.1f}°C, "
-          f"{air['rank']}° più caldo su {air['anni_totali']} anni")
+
+    # composizione effettiva del mese: chi contribuisce al divario
+    m = recent[(recent.data.dt.month == 6) & (recent.data.dt.year == 2026)]
+    urb_presenti = sorted(set(m.idsensore) & set(stations["urban"]))
+    rur_presenti = sorted(set(m.idsensore) & set(stations["rural"]))
+    print(f"\ncomposizione giugno 2026:")
+    print(f"  urbane presenti: {len(urb_presenti)}/{len(stations['urban'])}  {urb_presenti}")
+    print(f"  rurali presenti: {len(rur_presenti)}/{len(stations['rural'])}")
+
+    g, e = air["gap_notturno"], air["gap_err"]
+    print(f"\ndivario notturno: {g:+.1f} ± {e}°C" if g is not None
+          else "\ndivario notturno: N/D")
+    print(f"divario diurno:   {air['gap_diurno']:+.1f}°C")
+    print(f"urb_min={air['urb_min_mean']}  rur_min={air['rur_min_mean']}")
     print(f"-> {path}")

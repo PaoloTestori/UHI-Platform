@@ -141,9 +141,8 @@ def load_stations_arpae(raw_csv: str) -> pd.DataFrame:
     derivato da air.py (es. stazioni_bologna.csv). Identita' stabile = rete +
     coordinate, perche' idsensore non esiste e i nomi possono cambiare."""
     df = pd.read_csv(raw_csv)
-    sid = (df.network.astype(str) + ":" +
-           df.lon.map(lambda v: f"{v:.5f}") + ":" +
-           df.lat.map(lambda v: f"{v:.5f}"))
+    sid = (df.lon.map(lambda v: f"{v:.5f}") + ":" +
+           df.lat.map(lambda v: f"{v:.5f}"))     # NON df.network + ":" + ...
     return pd.DataFrame({
         "station_id": sid,
         "nome": df.nome.fillna(""),
