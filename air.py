@@ -94,6 +94,11 @@ def build_air(recent: pd.DataFrame, storico: pd.DataFrame, stations: dict,
 
     # --- finestra recente: aggregazione urbano vs rurale su TUTTA l'estate ---
     m = recent[recent.data.dt.month.isin(mesi) & (recent.data.dt.year == year)]
+
+    # stazioni EFFETTIVAMENTE presenti nel periodo (non le classificate in anagrafica):
+    # e' il numero onesto, quello che regge davvero il divario.
+    urb_attive = int(m[m.idsensore.isin(stations["urban"])].idsensore.nunique())
+    rur_attive = int(m[m.idsensore.isin(stations["rural"])].idsensore.nunique())
     urb = _daily_class(m, stations["urban"])
     rur = _daily_class(m, stations["rural"])
     daily = urb.join(rur, lsuffix="_urb", rsuffix="_rur", how="outer").sort_index()
@@ -174,7 +179,10 @@ def build_air(recent: pd.DataFrame, storico: pd.DataFrame, stations: dict,
     return {
         "slug": slug, "name": name,
         "summer_months": list(mesi), "year": year,
-        "n_urban": len(stations["urban"]), "n_rural": len(stations["rural"]),
+        "n_urban": len(stations["urban"]),
+        "n_rural": len(stations["rural"]),
+        "n_urban_attive": urb_attive,       # <- con dati nel periodo
+        "n_rural_attive": rur_attive,       # <- il numero vero
         "reference_station": stations["reference"],
         "gap_notturno": _r(gap_notturno), "gap_diurno": _r(gap_diurno),
         "gap_err": _r(gap_err),
