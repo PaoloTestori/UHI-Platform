@@ -75,12 +75,25 @@ def _station_gap_error(df: pd.DataFrame, stations: dict) -> float:
     return float((su ** 2 + sr ** 2) ** 0.5)
 
 
+def _notti_tropicali(serie_min: pd.Series, soglia: float) -> int:
+    """Conta le notti con minima >= soglia (eventi sommabili tra mesi)."""
+    return int((serie_min >= soglia).sum())
+
+
 def build_air(recent: pd.DataFrame, storico: pd.DataFrame, stations: dict,
-              slug: str, name: str, month: int = 6, year: int = 2026,
-              min_giorni: int = 25, notte_trop: float = 20.0) -> dict:
-    """Costruisce il pacchetto dati 'aria' per una città (source-agnostic)."""
-    # --- mese recente: aggregazione urbano vs rurale ----------------------
-    m = recent[(recent.data.dt.month == month) & (recent.data.dt.year == year)]
+              slug: str, name: str,
+              summer_months: tuple[int, ...] = (6, 7, 8), year: int = 2026,
+              min_giorni_mese: int = 25, notte_trop: float = 20.0) -> dict:
+    """Costruisce il pacchetto dati 'aria' per una città (source-agnostic).
+
+    summer_months: i mesi che compongono l'estate (giu-lug-ago di default).
+    Il confronto storico (rank/anomalia) usa la FINESTRA COMUNE: l'anno corrente,
+    se incompleto, e' confrontato con gli anni passati troncati alla stessa
+    data di calendario (mele con mele)."""
+    mesi = tuple(summer_months)
+
+    # --- finestra recente: aggregazione urbano vs rurale su TUTTA l'estate ---
+    m = recent[recent.data.dt.month.isin(mesi) & (recent.data.dt.year == year)]
     urb = _daily_class(m, stations["urban"])
     rur = _daily_class(m, stations["rural"])
     daily = urb.join(rur, lsuffix="_urb", rsuffix="_rur", how="outer").sort_index()
@@ -98,34 +111,69 @@ def build_air(recent: pd.DataFrame, storico: pd.DataFrame, stations: dict,
         for d, row in daily.iterrows()
     ]
 
-    # --- serie storica: una stazione di riferimento di lungo periodo -------
+    # --- serie storica: stazione di riferimento di lungo periodo ------------
     ref = storico[storico.idsensore == stations["reference"]].copy()
-    ref = ref[ref.data.dt.month == month]
+    ref = ref[ref.data.dt.month.isin(mesi)]
     ref["anno"] = ref.data.dt.year
-    ann = (ref.groupby("anno")
-              .agg(media=("mean", "mean"),
-                   notti=("min", lambda x: int((x >= notte_trop).sum())),
-                   giorni=("mean", "count"))
-              .reset_index())
-    ann = ann[ann.giorni >= min_giorni]
+    # 'giorno_estate' = posizione nel calendario (mese, giorno): serve per la
+    # finestra comune, confrontando gli stessi giorni tra anni diversi.
+    ref["md"] = list(zip(ref.data.dt.month, ref.data.dt.day))
 
-    storico_list = [{"anno": int(a), "media": _r(md), "notti_trop": int(n)}
-                    for a, md, n in zip(ann.anno, ann.media, ann.notti)]
+    # (a) ESTATE PIENA per anno: media su tutti i giorni, notti tropicali per mese
+    per_anno = {}
+    for anno, g in ref.groupby("anno"):
+        # scomposizione mensile delle notti tropicali (per l'istogramma impilato)
+        notti_mese = {}
+        for mese in mesi:
+            gm = g[g.data.dt.month == mese]
+            if len(gm) >= min_giorni_mese:
+                notti_mese[mese] = _notti_tropicali(gm["min"], notte_trop)
+        # un anno entra nello storico solo se ha TUTTI i mesi quasi completi
+        completo = len(notti_mese) == len(mesi)
+        per_anno[anno] = {
+            "media": g["mean"].mean(),          # media pesata sui giorni (~92)
+            "notti_tot": sum(notti_mese.values()) if notti_mese else 0,
+            "notti_mese": notti_mese,
+            "completo": completo,
+            "giorni": len(g),
+        }
 
-    passato = ann[ann.anno < year]
-    media_clima = passato.media.mean() if not passato.empty else float("nan")
-    cur = ann[ann.anno == year]
-    anomalia = percentile = rank = notti_anno = None
-    if not cur.empty and not passato.empty:
-        v = cur.iloc[0]
-        anomalia = _r(v.media - media_clima)
-        percentile = _r((passato.media < v.media).mean() * 100, 0)
-        rank = int((ann.media > v.media).sum() + 1)
-        notti_anno = int(v.notti)
+    # storico_list: solo anni con estate completa (istogramma a barre impilate)
+    storico_list = [
+        {"anno": int(a),
+         "media": _r(v["media"]),
+         "notti_trop": int(v["notti_tot"]),
+         "notti_mese": {str(k): int(n) for k, n in v["notti_mese"].items()}}
+        for a, v in sorted(per_anno.items()) if v["completo"]
+    ]
+
+    # (b) RANK/ANOMALIA sulla FINESTRA COMUNE ---------------------------------
+    # I giorni-calendario effettivamente presenti nell'anno corrente:
+    md_correnti = set(ref.loc[ref.anno == year, "md"])
+    anomalia = percentile = rank = notti_anno = media_clima = None
+    if md_correnti:
+        # per ogni anno, media SOLO sui giorni-calendario presenti nel corrente
+        comuni = ref[ref.md.isin(md_correnti)]
+        media_finestra = comuni.groupby("anno")["mean"].mean()
+        # un anno passato conta nel rank solo se copre almeno l'80% di quei giorni
+        copertura = comuni.groupby("anno").size() / len(md_correnti)
+        validi = media_finestra[copertura >= 0.80]
+
+        if year in validi.index:
+            cur = validi[year]
+            passato = validi[validi.index < year]
+            if not passato.empty:
+                media_clima = passato.mean()
+                anomalia = _r(cur - media_clima)
+                percentile = _r((passato < cur).mean() * 100, 0)
+                rank = int((validi > cur).sum() + 1)
+        # notti tropicali dell'anno corrente sulla finestra effettiva
+        notti_anno = _notti_tropicali(
+            ref.loc[ref.anno == year, "min"], notte_trop)
 
     return {
         "slug": slug, "name": name,
-        "month": month, "year": year,
+        "summer_months": list(mesi), "year": year,
         "n_urban": len(stations["urban"]), "n_rural": len(stations["rural"]),
         "reference_station": stations["reference"],
         "gap_notturno": _r(gap_notturno), "gap_diurno": _r(gap_diurno),
@@ -133,11 +181,13 @@ def build_air(recent: pd.DataFrame, storico: pd.DataFrame, stations: dict,
         "urb_min_mean": _r(urb_min_mean), "rur_min_mean": _r(rur_min_mean),
         "media_clima": _r(media_clima), "anomalia": anomalia,
         "percentile": percentile, "rank": rank,
-        "anni_totali": int(len(ann)), "notti_anno": notti_anno,
+        "anni_totali": int(len(storico_list)), "notti_anno": notti_anno,
+        # flag: l'anno corrente e' un'estate completa o una finestra parziale?
+        "anno_corrente_completo": bool(
+            per_anno.get(year, {}).get("completo", False)),
         "daily": daily_list,
         "storico": storico_list,
     }
-
 
 def export_air(air: dict, out_dir: str = "web_data") -> str:
     """Scrive <slug>_air.json nella cartella dei dati del frontend."""
@@ -368,7 +418,8 @@ if __name__ == "__main__":
     else:
         print("recent VUOTO")
 
-    air = build_air(recent, storico, stations, slug=_slug(citta), name=citta)
+    air = build_air(recent, storico, stations, slug=_slug(citta), name=citta,
+                    summer_months=(6, 7, 8))
     path = export_air(air)
 
     # composizione effettiva del mese: chi contribuisce al divario
