@@ -133,7 +133,7 @@ export default function App() {
                 <dl className="stats">
                   <div><dt>Minima urbana</dt><dd>{air.urb_min_mean}°C</dd></div>
                   <div><dt>Minima rurale</dt><dd>{air.rur_min_mean}°C</dd></div>
-                  <div><dt>Stazioni</dt><dd>{air.n_urban} urb · {air.n_rural} rur</dd></div>
+                  <div><dt>Stazioni</dt><dd>{air.n_urban_attive} urb · {air.n_rural_attive} rur</dd></div>
                   <div><dt>Notti tropicali</dt><dd>{air.notti_anno}</dd></div>
                 </dl>
                 <p className="window">

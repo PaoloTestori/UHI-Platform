@@ -82,7 +82,7 @@ export default function AirView({ air }) {
 
       <Riquadro
         titolo={`Estate ${air.year} (${etichettaMesi}) — l'isola di calore dell'aria è notturna`}
-        sottotitolo={`minime giornaliere · media di ${air.n_urban} stazioni urbane contro ${air.n_rural} rurali`}
+        sottotitolo={`minime giornaliere · media di ${air.n_urban_attive} stazioni urbane contro ${air.n_rural_attive} rurali`}
       >
         <ResponsiveContainer width="100%" height={260}>
           <ComposedChart data={daily} margin={{ top: 8, right: 12, bottom: 4, left: -12 }}>
