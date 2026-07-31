@@ -143,14 +143,18 @@ def build_air(recent: pd.DataFrame, storico: pd.DataFrame, stations: dict,
             "giorni": len(g),
         }
 
-    # storico_list: solo anni con estate completa (istogramma a barre impilate)
-    storico_list = [
-        {"anno": int(a),
-         "media": _r(v["media"]),
-         "notti_trop": int(v["notti_tot"]),
-         "notti_mese": {str(k): int(n) for k, n in v["notti_mese"].items()}}
-        for a, v in sorted(per_anno.items()) if v["completo"]
-    ]
+        # storico_list: anni con estate completa PIU' l'anno corrente anche se parziale.
+        # Il 2026 (senza agosto) deve VEDERSI nel grafico, ma resta fuori dal rank,
+        # che si calcola a parte sulla finestra comune.
+        storico_list = [
+            {"anno": int(a),
+             "media": _r(v["media"]),
+             "notti_trop": int(v["notti_tot"]),
+             "notti_mese": {str(k): int(n) for k, n in v["notti_mese"].items()},
+             "parziale": (not v["completo"])}  # marca l'anno incompleto
+            for a, v in sorted(per_anno.items())
+            if v["completo"] or a == year  # l'anno corrente entra comunque
+        ]
 
     # (b) RANK/ANOMALIA sulla FINESTRA COMUNE ---------------------------------
     # I giorni-calendario effettivamente presenti nell'anno corrente:
