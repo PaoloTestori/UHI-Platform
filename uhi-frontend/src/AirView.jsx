@@ -46,6 +46,7 @@ export default function AirView({ air }) {
     n7: d.notti_mese?.["7"] ?? 0,
     n8: d.notti_mese?.["8"] ?? 0,
     tot: d.notti_trop,
+    parziale: d.parziale === true,
   }));
 
   const parziale = air.anno_corrente_completo === false;
