@@ -98,6 +98,11 @@ export default function App() {
               >
                 <span className="city-name">
                   {c.name.split(",")[0]}
+                  {c.has_air && (
+                    <span className="badge badge-aria" title="prodotto Aria presente per questa città">
+                      Aria
+                    </span>  
+                  )}
                   {c.sparse && (
                     <span className="badge" title={`Solo ${c.n_scenes} scene utili`}>
                       dati radi

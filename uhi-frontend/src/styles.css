@@ -279,25 +279,23 @@ body {
   color: var(--hot);
   vertical-align: 1px;
 }
-.city.active .badge { background: rgba(255, 255, 255, 0.16); color: #e8a091; }
 
-/* badge 'montana': freddo (blu-ardesia), distinto dal rosso di 'dati radi' —
-   coerente con la scala termica, dove la montagna è il polo freddo. */
+/* badge 'montana': AVVISO (dato meno affidabile per orografia) — blu freddo,
+   coerente con la montagna come polo freddo della scala termica. */
 .badge-mont {
   background: rgba(44, 111, 168, 0.14);   /* --cold, tenue */
   color: var(--cold);
 }
 .city.active .badge-mont { background: rgba(255, 255, 255, 0.16); color: #9ec4e4; }
 
-/* badge 'montana': tono diverso da 'dati radi' (che è rosso) — qui blu/ardesia,
-   perché il problema è geografico (quota), non di scarsità di dati */
-.badge-mont {
-  background: rgba(44, 111, 168, 0.14);
-  color: var(--cold);
+/* badge 'aria': CAPABILITY (c'e' anche il prodotto notturno) — verde-acqua,
+   fuori dai due poli termici: non e' un avviso, e' un "di piu'". */
+.badge-aria {
+  background: rgba(31, 122, 106, 0.14);   /* teal tenue */
+  color: #1f7a6a;
 }
-.city.active .badge-mont { background: rgba(255, 255, 255, 0.16); color: #9dc0e0; }
+.city.active .badge-aria { background: rgba(255, 255, 255, 0.16); color: #7fc9ba; }
 
-/* avviso sulla mappa per le città a dati radi */
 .banner {
   position: absolute;
   top: 14px;
