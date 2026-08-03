@@ -54,33 +54,6 @@ export default function AirView({ air }) {
   return (
     <div className="air">
       {/* riga dei numeri-firma */}
-      <div className="air-firma">
-        <div className="firma-blocco">
-          <span className="firma-num">
-            {air.gap_notturno > 0 ? "+" : ""}{air.gap_notturno}
-            {air.gap_err != null && <span className="firma-err"> ± {air.gap_err}</span>}°C
-          </span>
-          <span className="firma-lab">divario notturno urbano–rurale</span>
-        </div>
-        {air.rank != null && (
-          <div className="firma-blocco">
-            <span className="firma-num">{air.rank}ª</span>
-            <span className="firma-lab">
-              estate più calda su {air.anni_totali}
-              {parziale && <em> · dato parziale (giu–lug)</em>}
-            </span>
-          </div>
-        )}
-        {air.anomalia != null && (
-          <div className="firma-blocco">
-            <span className="firma-num">
-              {air.anomalia > 0 ? "+" : ""}{air.anomalia}°C
-            </span>
-            <span className="firma-lab">sopra la media di lungo periodo</span>
-          </div>
-        )}
-      </div>
-
       <Riquadro
         titolo={`Estate ${air.year} (${etichettaMesi}) — l'isola di calore dell'aria è notturna`}
         sottotitolo={`minime giornaliere · media di ${air.n_urban_attive} stazioni urbane contro ${air.n_rural_attive} rurali`}

@@ -140,7 +140,13 @@ export default function App() {
                   <div><dt>Minima rurale</dt><dd>{air.rur_min_mean}°C</dd></div>
                   <div><dt>Stazioni</dt><dd>{air.n_urban_attive} urb · {air.n_rural_attive} rur</dd></div>
                   <div><dt>Notti tropicali</dt><dd>{air.notti_anno}</dd></div>
-                </dl>
+                  <div className="rank-box">
+                    <dt>Classifica estiva</dt>
+                    <dd>
+                      <span className="rank-num">{air.rank}ª</span> più calda dal {air.storico[0]?.anno}
+                      <span className="rank-note">dato parziale (giu–lug)</span>
+                    </dd>
+                  </div>                </dl>
                 <p className="window">
                   {MESI[air.month]} {air.year} · differenza notturna · dati ARPA
                 </p>

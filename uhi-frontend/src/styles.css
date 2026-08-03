@@ -359,42 +359,34 @@ body {
   color: var(--mist);
 }
 .air .nota b { color: var(--ink); font-weight: 600; }
-/* riga dei numeri-firma sopra i grafici aria */
-.air-firma {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 26px;
-  padding: 4px 2px 4px;
-  border-bottom: 1px solid var(--line);
-  margin-bottom: 2px;
-}
-.firma-blocco {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.firma-num {
-  font-family: var(--font-data);
-  font-size: 30px;
-  font-weight: 500;
-  line-height: 1;
-  letter-spacing: -0.02em;
-  color: var(--hot);
-}
-.firma-err {
-  font-size: 17px;
-  color: var(--mist);
-  font-weight: 400;
-}
-.firma-lab {
+.rank-box { margin-top: 12px; }
+.rank-box dt {
   font-size: 11px;
   color: var(--mist);
-  max-width: 200px;
-  line-height: 1.35;
 }
-.firma-lab em {
-  font-style: normal;
-  color: var(--cold);   /* il "· dato parziale" in blu freddo, non allarmante */
+.rank-box dd {
+  margin: 2px 0 0;
+  font-family: var(--font-data);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.rank-num {
+  color: var(--hot);
+  font-weight: 500;
+}
+.rank-note {
+  display: block;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-style: italic;
+  color: var(--cold);   /* cautela, non allarme — coerente col resto */
+}
+.rank-box dd {
+  margin: 2px 0 0;
+  font-family: var(--font-data);
+  font-size: 14px;
+  line-height: 1.4;
+  white-space: nowrap;   /* <- forza una riga sola */
 }
 @media (max-width: 720px) {
   .app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
