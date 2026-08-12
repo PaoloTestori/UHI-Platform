@@ -31,12 +31,17 @@ from geometry import CityGeometry
 from data_access import LandsatSearch
 
 
-def lst_composite(
+def lst_stack(
     search: LandsatSearch,
     geom: CityGeometry,
     cfg: UHIConfig = DEFAULT,
 ) -> xr.DataArray:
-    """Composito mediano estivo di LST (°C) su comune+anello, griglia UTM città."""
+    """Cubo LST (°C) scena per scena, prima della riduzione temporale.
+
+    Stesse maschere QA e stessa griglia del composito: la diagnostica per scena
+    deve misurare lo stesso prodotto, non una sua reimplementazione.
+    L'asse 'time' è il giorno solare (odc groupby), non l'ora di acquisizione.
+    """
     if not search.items:
         raise ValueError("Nessuna scena Landsat: impossibile costruire la LST.")
     if search.sparse:
@@ -70,8 +75,18 @@ def lst_composite(
     # DN -> Kelvin -> °C (scala/offset USGS Collection 2 Level-2)
     celsius = dn * cfg.st_scale + cfg.st_offset - 273.15
 
+    celsius.name = "lst_celsius"
+    return celsius
+
+
+def lst_composite(
+        search: LandsatSearch,
+        geom: CityGeometry,
+        cfg: UHIConfig = DEFAULT,
+) -> xr.DataArray:
+    """Composito mediano estivo di LST (°C) su comune+anello, griglia UTM città."""
     # composito estivo: mediana nel tempo (robusta a residui di nuvola)
-    lst = celsius.median(dim="time", skipna=True)
+    lst = lst_stack(search, geom, cfg).median(dim="time", skipna=True)
     lst.name = "lst_celsius"
     lst.attrs.update(
         units="°C",

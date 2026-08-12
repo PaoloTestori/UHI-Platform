@@ -28,9 +28,41 @@ import data_access
 # --------------------------------------------------------------------------- #
 # caricamento asset (WorldCover, DEM) allineati alla griglia LST
 # --------------------------------------------------------------------------- #
+from pathlib import Path
+
+CACHE_ASSET = Path("cache/worldcover")
+
+
+def _use_cache(items, band, cache_dir: Path = CACHE_ASSET):
+    """Sostituisce l'href firmato col file locale, dove c'e'.
+
+    I tasselli WorldCover/DEM non cambiano mai: riscaricarli a ogni run e'
+    inutile, lento e — su connessione instabile — il punto di rottura piu'
+    probabile (un tassello da 100 MB in una sola connessione). Il nome file
+    e' il basename dell'href senza query string, come nello script di
+    download. Gli item vengono clonati: non tocco quelli del chiamante.
+    """
+    fuori = []
+    for it in items:
+        it = it.clone()
+        a = it.assets.get(band)
+        if a is not None:
+            f = cache_dir / a.href.split("/")[-1].split("?")[0]
+            if f.exists():
+                # pystac risolve un href senza schema contro il self link
+                # dell'item (l'API STAC), trasformando /Users/... in
+                # https://planetarycomputer.../Users/... . Stacco l'item
+                # dalla sua radice: senza self href, l'asset resta com'e'.
+                it.set_self_href(None)
+                it.set_root(None)
+                a.href = str(f.resolve())
+        fuori.append(it)
+    return fuori
+
+
 def _load_matched(items, band, like, epsg, resampling) -> xr.DataArray:
     """Carica un asset e lo allinea pixel-a-pixel alla griglia di `like`."""
-    ds = odc.stac.load(items, bands=[band], crs=epsg,
+    ds = odc.stac.load(_use_cache(items, band), bands=[band], crs=epsg,
                        resolution=like.rio.resolution()[0], chunks={})
     da = ds[band]
     if "time" in da.dims:            # WorldCover/DEM: un'unica epoca, collasso il tempo
