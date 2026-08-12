@@ -1,3 +1,5 @@
+import { useState, useEffect } from "react";
+
 import {
   ComposedChart, Area, Line, BarChart, Bar, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine, ResponsiveContainer, Legend, LabelList
@@ -27,6 +29,42 @@ function Riquadro({ titolo, sottotitolo, children }) {
   );
 }
 
+// Il profilo orario arriva come array paralleli a partire dalle 15:00 (ora solare):
+// qui diventa la lista di punti che Recharts si aspetta. n_urb/n_rur dicono su
+// quante stazioni poggia ogni media: quando una va in sentinel il denominatore
+// cambia in silenzio, e un gradino nel divario sembra fisica mentre e' anagrafica.
+function puntiOrari(profilo, attesoUrb, attesoRur) {
+  if (!profilo) return [];
+  return profilo.urb.map((u, i) => ({
+    ora: `${String((15 + i) % 24).padStart(2, "0")}`,
+    urb: u,
+    rur: profilo.rur[i],
+    uhi: u == null || profilo.rur[i] == null ? null : +(u - profilo.rur[i]).toFixed(1),
+    pienoUrb: profilo.n_urb[i] >= attesoUrb,
+    pienoRur: profilo.n_rur[i] >= attesoRur,
+    n_urb: profilo.n_urb[i],
+    n_rur: profilo.n_rur[i],
+  }));
+}
+
+// Pallino vuoto solo sulle ore in cui manca una stazione: un segno discreto che
+// non sporca la curva ma non lascia credere che tutte le ore pesino uguale.
+const segnaBuco = (campo) => ({ cx, cy, payload, index }) =>
+  payload[campo] || cx == null
+    ? <g key={index} />
+    : <circle key={index} cx={cx} cy={cy} r={3.5} fill="#fff"
+              stroke={MIST} strokeWidth={1.5} />;
+
+// "2026-07-06" -> "lunedì 6 luglio 2026". Costruita da componenti invece che
+// con new Date(stringa), che interpreta l'ISO come UTC e in certi fusi
+// restituisce il giorno prima.
+function dataItaliana(iso) {
+  const [a, m, g] = iso.split("-").map(Number);
+  return new Date(a, m - 1, g).toLocaleDateString("it-IT", {
+    weekday: "long", day: "numeric", month: "long", year: "numeric",
+  });
+}
+
 export default function AirView({ air }) {
   const mesi = air.summer_months || [6, 7, 8];
   const etichettaMesi = mesi.map((m) => MESE_NOME[m]).join("–");
@@ -50,6 +88,28 @@ export default function AirView({ air }) {
   }));
 
   const parziale = air.anno_corrente_completo === false;
+  // profilo orario: scaricato al primo click e poi tenuto, sono 28 KB
+  const [giorno, setGiorno] = useState(null);
+  const [orario, setOrario] = useState(null);
+  const [erroreOrario, setErroreOrario] = useState(null);
+
+  useEffect(() => {           // cambio citta': si riparte da zero
+    setGiorno(null);
+    setOrario(null);
+    setErroreOrario(null);
+  }, [air.slug]);
+
+  useEffect(() => {
+    if (!giorno || orario) return;
+    fetch(`data/${air.slug}_orario.json`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(`HTTP ${r.status}`)))
+      .then(setOrario)
+      .catch((e) => setErroreOrario(String(e)));
+  }, [giorno, orario, air.slug]);
+
+  const profilo = orario?.giorni?.[giorno] ?? null;
+  const punti = puntiOrari(profilo, orario?.n_urbane, orario?.n_rurali);
+  const buchi = punti.filter((p) => !p.pienoUrb || !p.pienoRur).length;
 
   return (
     <div className="air">
@@ -59,7 +119,11 @@ export default function AirView({ air }) {
         sottotitolo={`minime giornaliere · media di ${air.n_urban_attive} stazioni urbane contro ${air.n_rural_attive} rurali`}
       >
         <ResponsiveContainer width="100%" height={260}>
-          <ComposedChart data={daily} margin={{ top: 8, right: 12, bottom: 4, left: -12 }}>
+          <ComposedChart data={daily} margin={{ top: 8, right: 12, bottom: 4, left: -12 }}
+                          onClick={(e) => {
+                           const i = Number(e?.activeTooltipIndex ?? e?.activeIndex);
+                           if (Number.isInteger(i) && daily[i]) setGiorno(daily[i].data);
+                         }}>
             <CartesianGrid stroke={LINE} vertical={false} />
             <XAxis dataKey="etichetta" {...asseX} interval={13} />
             <YAxis unit="°" domain={["auto", "auto"]} {...asseY} />
@@ -86,7 +150,64 @@ export default function AirView({ air }) {
           ({air.gap_diurno > 0 ? "+" : ""}{air.gap_diurno}°C sulle massime).
         </p>
       </Riquadro>
-
+      {giorno && (
+        <Riquadro
+          titolo={`Ciclo orario di ${dataItaliana(giorno)}`}
+          sottotitolo="dalle 15:00 del giorno prima · ore in ora solare (UTC+1)"
+        >
+          {erroreOrario ? (
+            <p className="nota">Profilo non disponibile ({erroreOrario}).</p>
+          ) : !orario ? (
+            <p className="nota">Carico il profilo orario…</p>
+          ) : !profilo ? (
+            <p className="nota">
+              Per questo giorno manca il pomeriggio precedente: il primo giorno
+              della serie non ha un ciclo completo.
+            </p>
+          ) : (
+            <ResponsiveContainer width="100%" height={220}>
+              <ComposedChart data={punti}
+                             margin={{ top: 8, right: 12, bottom: 4, left: -12 }}>
+                <Line dataKey="urb" stroke={HOT} strokeWidth={2}
+                      dot={segnaBuco("pienoUrb")} name="urb" />
+                <Line dataKey="rur" stroke={COLD} strokeWidth={1.5} strokeDasharray="4 3"
+                      dot={segnaBuco("pienoRur")} name="rur" />
+                <CartesianGrid stroke={LINE} vertical={false} />
+                <XAxis dataKey="ora" {...asseX} interval={2} tick={false} height={8} />
+                <YAxis unit="°" domain={["auto", "auto"]} {...asseY} />
+                <Tooltip
+                  contentStyle={{ fontSize: 12, borderRadius: 6, border: `1px solid ${LINE}` }}
+                  labelFormatter={(o) => `ore ${o}:00`}
+                  formatter={(v, n) => [`${v}°C`, n === "urb" ? "urbana" : "rurale"]}
+                />
+              </ComposedChart>
+            </ResponsiveContainer>
+          )}
+          <ResponsiveContainer width="100%" height={110}>
+                <ComposedChart data={puntiOrari(profilo)}
+                               margin={{ top: 4, right: 12, bottom: 4, left: -12 }}>
+                  <CartesianGrid stroke={LINE} vertical={false} />
+                  <XAxis dataKey="ora" {...asseX} interval={2} />
+                  <YAxis unit="°" {...asseY} />
+                  <Tooltip
+                    contentStyle={{ fontSize: 12, borderRadius: 6, border: `1px solid ${LINE}` }}
+                    labelFormatter={(o) => `ore ${o}:00`}
+                    formatter={(v) => [`${v > 0 ? "+" : ""}${v}°C`, "divario"]}
+                  />
+                  <ReferenceLine y={0} stroke={MIST} />
+                  <Area dataKey="uhi" stroke={HOT} strokeWidth={1.5}
+                        fill={HOT} fillOpacity={0.18} />
+                </ComposedChart>
+          </ResponsiveContainer>
+          {buchi > 0 && (
+                <p className="nota">
+                  I {buchi === 1 ? "cerchietti segnano l'ora" : `${buchi} cerchietti segnano le ore`} in
+                  cui una stazione non ha misurato: lì la media di classe poggia su
+                  una stazione in meno.
+                </p>
+              )}
+        </Riquadro>
+      )}
       <Riquadro
         titolo="Notti tropicali per estate (minima ≥ 20°C)"
         sottotitolo={`impilate per mese · serie dal ${storico[0]?.anno ?? ""}`}
