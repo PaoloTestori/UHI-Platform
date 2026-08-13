@@ -30,21 +30,38 @@ function Riquadro({ titolo, sottotitolo, children }) {
 }
 
 // Il profilo orario arriva come array paralleli a partire dalle 15:00 (ora solare):
-// qui diventa la lista di punti che Recharts si aspetta. n_urb/n_rur dicono su
-// quante stazioni poggia ogni media: quando una va in sentinel il denominatore
-// cambia in silenzio, e un gradino nel divario sembra fisica mentre e' anagrafica.
-function puntiOrari(profilo, attesoUrb, attesoRur) {
+// qui diventa la lista di punti che Recharts si aspetta.
+//
+// Il confronto e' col massimo DEL GIORNO, non col totale di citta': una stazione
+// ferma per l'intero giorno (Zola Predosa a Bologna dal 15 luglio) non e' un buco
+// orario, e marcare tutte le 24 ore spegnerebbe il significato del segno. Quel
+// caso lo dichiara una riga di testo; il cerchietto resta per l'ora che salta.
+function puntiOrari(profilo) {
   if (!profilo) return [];
+  const baseUrb = Math.max(...profilo.n_urb);
+  const baseRur = Math.max(...profilo.n_rur);
   return profilo.urb.map((u, i) => ({
     ora: `${String((15 + i) % 24).padStart(2, "0")}`,
     urb: u,
     rur: profilo.rur[i],
     uhi: u == null || profilo.rur[i] == null ? null : +(u - profilo.rur[i]).toFixed(1),
-    pienoUrb: profilo.n_urb[i] >= attesoUrb,
-    pienoRur: profilo.n_rur[i] >= attesoRur,
+    pienoUrb: profilo.n_urb[i] >= baseUrb,
+    pienoRur: profilo.n_rur[i] >= baseRur,
     n_urb: profilo.n_urb[i],
     n_rur: profilo.n_rur[i],
   }));
+}
+
+// Stazioni che quel giorno non hanno misurato affatto, rispetto alla citta'.
+function assentiTuttoIlGiorno(profilo, attesoUrb, attesoRur) {
+  if (!profilo || attesoUrb == null || attesoRur == null) return null;
+  const u = attesoUrb - Math.max(...profilo.n_urb);
+  const r = attesoRur - Math.max(...profilo.n_rur);
+  if (u <= 0 && r <= 0) return null;
+  const pezzi = [];
+  if (u > 0) pezzi.push(`${u} urbana${u > 1 ? "e" : ""}`);
+  if (r > 0) pezzi.push(`${r} rurale${r > 1 ? "i" : ""}`);
+  return pezzi.join(" e ");
 }
 
 // Pallino vuoto solo sulle ore in cui manca una stazione: un segno discreto che
@@ -110,6 +127,7 @@ export default function AirView({ air }) {
   const profilo = orario?.giorni?.[giorno] ?? null;
   const punti = puntiOrari(profilo, orario?.n_urbane, orario?.n_rurali);
   const buchi = punti.filter((p) => !p.pienoUrb || !p.pienoRur).length;
+  const assenti = assentiTuttoIlGiorno(profilo, orario?.n_urbane, orario?.n_rurali);
 
   return (
     <div className="air">
@@ -199,13 +217,19 @@ export default function AirView({ air }) {
                         fill={HOT} fillOpacity={0.18} />
                 </ComposedChart>
           </ResponsiveContainer>
-          {buchi > 0 && (
+              {buchi > 0 && (
                 <p className="nota">
-                  I {buchi === 1 ? "cerchietti segnano l'ora" : `${buchi} cerchietti segnano le ore`} in
-                  cui una stazione non ha misurato: lì la media di classe poggia su
-                  una stazione in meno.
+                  {buchi === 1 ? "Il cerchietto segna l'ora" : `I cerchietti segnano le ${buchi} ore`} in
+                  cui una stazione, altrove attiva quel giorno, non ha misurato.
                 </p>
               )}
+              {assenti && (
+                <p className="nota">
+                  Quel giorno {assenti} non ha trasmesso: la media di classe poggia
+                  su una stazione in meno per tutte le 24 ore.
+                </p>
+              )}
+              {orario?.nota && <p className="nota">{orario.nota}</p>}
         </Riquadro>
       )}
       <Riquadro
