@@ -23,13 +23,15 @@ Due convenzioni non negoziabili, entrambe con conseguenze visibili a schermo:
   il primo giorno della serie non ha profilo (manca il pomeriggio precedente).
 """
 from __future__ import annotations
+import datetime as dt
 import glob
 import json
 import os
 
 import pandas as pd
 
-from air import _slug, load_stations
+from air import (_arpae_estrai, _arpae_mesi, _arpae_scarica, _slug,
+                 load_stations)
 
 # ARPA marca le misure non valide con -999; il range fisico le toglie insieme a
 # qualsiasi altro assurdo. Filtro applicato alla SINGOLA lettura, mai alla media:
@@ -39,6 +41,14 @@ T_MIN, T_MAX = -30.0, 45.0
 ORA_TAGLIO = 15          # la finestra parte dalle 15:00 (ora solare)
 FUSO = "solare (UTC+1)"
 
+UTC_PIU_1 = dt.timezone(dt.timedelta(hours=1))   # ora solare fissa
+
+# Avvertenze specifiche di una citta', mostrate dal pannello quando ci sono.
+NOTE = {
+    "Bologna": ("Delle due stazioni urbane, Torre Asinelli ha il sensore a ~90 m "
+                "dal suolo: di notte concorda con l'altra, di giorno legge aria "
+                "piu' fresca perche' sta sopra lo strato a contatto col suolo."),
+}
 
 def leggi_cartella(cartella: str) -> pd.DataFrame:
     """Tutti i CSV orari di una cartella in un unico frame lungo.
@@ -107,18 +117,58 @@ def profili(orarie: pd.DataFrame) -> dict:
         }
     return out
 
+def leggi_arpae(stations: dict, data_dir: str = ".",
+                anno: int = 2026, mesi_estivi=("06", "07", "08")) -> pd.DataFrame:
+    """Il ramo Emilia: da letture istantanee a medie orarie, in UTC+1 fisso.
 
-def build_orario(citta: str, cartella: str, stations: dict | None = None) -> dict:
-    """Il prodotto completo: profili orari di una citta', pronti per l'export."""
+    Le ore di Bologna sono RICOSTRUITE, non pubblicate: e' lo stesso stadio che
+    _arpae_giornaliero calcola e poi collassa. Qui viene trattenuto.
+
+    Il fuso e' UTC+1 fisso e non Europe/Rome, per allinearsi ad ARPA Lombardia:
+    diversamente i cicli delle due citta' risulterebbero sfasati di un'ora
+    d'estate, e sembrerebbe clima mentre e' convenzione di orologio. Il
+    giornaliero resta su Europe/Rome, perche' li' il giorno e' quello civile.
+    """
+    cache_dir = os.path.join(data_dir, "cache_arpae")
+    tenere = set(stations["urban"]) | set(stations["rural"])
+
+    parti = []
+    for mese in [m for m in _arpae_mesi(anno, anno) if str(m)[-2:] in mesi_estivi]:
+        path = _arpae_scarica(mese, cache_dir)
+        if path is None:
+            print(f"  ! mensile {mese} non disponibile: la serie si ferma prima")
+            continue
+        sub = _arpae_estrai(path, tenere)
+        if not sub.empty:
+            parti.append(sub)
+    if not parti:
+        raise FileNotFoundError("nessun mensile ARPAE utilizzabile")
+
+    ist = pd.concat(parti, ignore_index=True)
+    local = pd.to_datetime(ist.ts_utc, utc=True).dt.tz_convert(UTC_PIU_1)
+    ist = ist.assign(ts=local.dt.floor("h").dt.tz_localize(None))
+    return (ist.groupby(["idsensore", "ts"])["temp_c"].mean()
+               .rename("t").reset_index())
+
+def build_orario(citta: str, origine: str | None = None,
+                 stations: dict | None = None, data_dir: str = ".") -> dict:
+    """Il prodotto completo. `origine` e' la cartella dei CSV per ARPA Lombardia;
+    per ARPAE si ignora, perche' i dati vengono dai mensili in cache."""
     stations = stations or load_stations(citta)
-    df = leggi_cartella(cartella)
+    fonte = stations.get("fonte")
+
+    if fonte == "arpae_emilia":
+        df = leggi_arpae(stations, data_dir)
+    else:
+        df = leggi_cartella(origine or f"orari_{_slug(citta)}")
 
     noti = set(stations["urban"]) | set(stations["rural"])
     trovati = set(df.idsensore.unique())
     if trovati - noti:
-        print(f"  ! sensori nei CSV ma non in stazioni.csv: {sorted(trovati - noti)}")
-    if noti - trovati:
-        print(f"  ! stazioni classificate senza CSV: {sorted(noti - trovati)}")
+        print(f"  ! sensori nel dato ma non in stazioni.csv: {sorted(trovati - noti)}")
+    assenti = noti - trovati
+    if assenti:
+        print(f"  ! {len(assenti)} stazioni classificate senza dato orario")
 
     orarie = medie_orarie(df, stations)
     g = profili(orarie)
@@ -127,8 +177,11 @@ def build_orario(citta: str, cartella: str, stations: dict | None = None) -> dic
         "slug": _slug(citta),
         "fuso": FUSO,
         "finestra": f"{ORA_TAGLIO}:00 -> {ORA_TAGLIO - 1}:00 del giorno seguente",
+        # le stazioni ATTIVE, non le classificate: Bologna ne dichiara 40 rurali
+        # e ne ha 6 nel dato, e confrontare con 40 marcherebbe ogni ora incompleta.
         "n_urbane": len(trovati & set(stations["urban"])),
         "n_rurali": len(trovati & set(stations["rural"])),
+        "nota": NOTE.get(citta),
         "giorni": g,
     }
 
@@ -146,9 +199,8 @@ if __name__ == "__main__":
     import sys
 
     citta = sys.argv[1] if len(sys.argv) > 1 else "Milano"
-    cartella = sys.argv[2] if len(sys.argv) > 2 else "Arpa Citta/milano/orari"
-
-    o = build_orario(citta, cartella)
+    origine = sys.argv[2] if len(sys.argv) > 2 else None
+    o = build_orario(citta, origine)
     giorni = o["giorni"]
     print(f"{o['citta']}: {len(giorni)} profili completi "
           f"({o['n_urbane']} urbane, {o['n_rurali']} rurali), ore in {o['fuso']}")
