@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { MapContainer, TileLayer, ImageOverlay, useMap, useMapEvents, Popup } from "react-leaflet";
 import { overlayUrl } from "./api.js";
+import Confini from "./Confini.jsx";
 
 // --- lettura della griglia "congelata": da lat/lon a cella -----------------
 function cellAt(grid, lat, lon) {
@@ -17,12 +18,18 @@ function cellAt(grid, lat, lon) {
   return { anom, lst: grid.lst[r][c] };
 }
 
+// I valori arrivano dal JSON come float32 promossi a doppia precisione: 2,4
+// diventa 2.4000000953674316. Si arrotonda in lettura, cosi' non serve
+// rigenerare i dati (la cura definitiva e' np.round in web_export.py).
+const gradi = (v, segno = false) =>
+  `${segno && v > 0 ? "+" : ""}${v.toFixed(1)}°C`;
+
 // Ascolta i clic sulla mappa e RIPORTA IL VALORE VERSO L'ALTO (onSelect).
 // Non tiene lui lo stato: così anche la legenda, che vive fuori dalla mappa,
 // può sapere su quale valore hai cliccato. Si chiama "lifting state up".
 function ClickReadout({ grid, onSelect }) {
   useMapEvents({
-    click(ev) {      
+    click(ev) {
       const d = cellAt(grid, ev.latlng.lat, ev.latlng.lng);
       onSelect(d ? { ...d, latlng: ev.latlng } : null);
     },
@@ -61,13 +68,15 @@ function Legend({ colors, vlim, value }) {
       <p className="legend-cap">
         {value == null
           ? "Anomalia rispetto alla media rurale"
-          : <>Punto scelto: <b>{value > 0 ? "+" : ""}{value}°C</b> rispetto alla campagna</>}
+          : <>Punto scelto: <b>{gradi(value, true)}</b> rispetto alla campagna</>}
       </p>
     </div>
   );
 }
 
-export default function CityMap({ city }) {
+// `confini` e' OPZIONALE: la piattaforma a 111 citta' non la passa e il
+// componente si comporta esattamente come prima.
+export default function CityMap({ city, confini }) {
   const [opacity, setOpacity] = useState(0.75);
   const [visibile, setVisibile] = useState(true);
   // il valore cliccato vive QUI, non dentro la mappa: lo usano sia il popup
@@ -99,15 +108,19 @@ export default function CityMap({ city }) {
           />
         )}
 
+        {/* dopo l'ImageOverlay: in Leaflet l'ordine di montaggio decide chi
+            sta sopra. Senza `anello` perche' qui l'overlay e' gia' ritagliato
+            su comune+anello e il suo bordo coincide con quella linea. */}
+        {confini && <Confini url={confini} />}
+
         <FitBounds bounds={city.bounds} />
         <ClickReadout grid={city.grid} onSelect={setSelected} />
 
         {selected && (
           <Popup position={selected.latlng}>
             <div className="popup">
-              <strong>{selected.anom > 0 ? "+" : ""}{selected.anom}°C</strong> rispetto alla campagna
-              <br />
-              <span className="popup-lst">superficie {selected.lst}°C</span>
+              {/* solo l'anomalia: la temperatura assoluta ha la sua mappa */}
+              <strong>{gradi(selected.anom, true)}</strong> rispetto alla campagna
             </div>
           </Popup>
         )}

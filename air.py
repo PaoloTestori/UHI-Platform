@@ -47,7 +47,14 @@ def load_stations(citta: str, csv_path: str = "stazioni.csv") -> dict:
     fonte = None
     if "fonte" in st.columns and st.fonte.notna().any():
         fonte = st.fonte.dropna().iloc[0]
-    return {"urban": urban, "rural": rural, "reference": reference, "fonte": fonte}
+    # nomi e note per stazione: servono al blocco per-stazione del JSON (la
+    # media di classe nasconde proprio cio' che A4d e A8b hanno misurato —
+    # che le stazioni di una classe NON sono intercambiabili).
+    nomi = dict(zip(st.idsensore, st.nome)) if "nome" in st.columns else {}
+    note = ({k: v for k, v in zip(st.idsensore, st.nota) if isinstance(v, str) and v.strip()}
+            if "nota" in st.columns else {})
+    return {"urban": urban, "rural": rural, "reference": reference,
+            "fonte": fonte, "nomi": nomi, "note": note}
 
 
 def _daily_class(df: pd.DataFrame, ids: list[str]) -> pd.DataFrame:
@@ -75,6 +82,150 @@ def _station_gap_error(df: pd.DataFrame, stations: dict) -> float:
     return float((su ** 2 + sr ** 2) ** 0.5)
 
 
+def meteo_notturno(lat: float, lon: float, anno_da: int,
+                   anno_a: int | None = None,
+                   notte_utc: tuple[int, int] = (19, 4)) -> pd.DataFrame:
+    """Nuvole e vento medi della NOTTE (19-04 UTC), indicizzati per la data
+    del mattino — la stessa convenzione di A2b/A4d, cosi' i regimi calcolati
+    qui e nelle analisi sono lo stesso oggetto.
+
+    L'import di climate_context e' locale di proposito: build_air resta
+    agnostico alla fonte e questa funzione e' un servizio a monte, come i CSV.
+    """
+    from climate_context import fetch_era5
+
+    anno_a = anno_a or anno_da
+    era = fetch_era5(lat, lon, f"{anno_da}-05-25", f"{anno_a}-09-05")
+    i = era.index
+    giorno = i.normalize().tz_localize(None)
+    # le ore dopo mezzanotte appartengono alla notte del giorno DOPO
+    giorno = giorno.where(i.hour < notte_utc[1], giorno + pd.Timedelta(days=1))
+    dentro = (i.hour >= notte_utc[0]) | (i.hour < notte_utc[1])
+    return (era[dentro].groupby(giorno[dentro])
+            .agg(nuvole=("cloud_cover", "mean"), vento=("wind_speed_10m", "mean")))
+
+
+def _notti_ideali(meteo: pd.DataFrame, q: float = 0.33) -> set:
+    """Le notti SERENE E CALME: intersezione dei terzili bassi di nuvole e
+    vento, come in A2b/A4d.
+
+    ATTENZIONE AI TERZILI. Vanno calcolati sullo STESSO insieme di notti che
+    si analizza, non su una finestra piu' larga: chiedere "il terzile piu'
+    calmo dell'estate intera" a un campione che copre solo giugno-luglio ne
+    lascia passare pochissime, perche' le notti stabili si concentrano in
+    agosto. Chi chiama questa funzione deve percio' passare il meteo GIA'
+    ristretto alle notti in esame."""
+    m = meteo.dropna(subset=["nuvole", "vento"])
+    if len(m) < 10:
+        return set()
+    ok = (m.nuvole <= m.nuvole.quantile(q)) & (m.vento <= m.vento.quantile(q))
+    return set(m.index[ok])
+
+
+def _confronto_regimi(storico: pd.DataFrame, stations: dict,
+                      meteo: pd.DataFrame, mesi: tuple[int, ...]) -> dict | None:
+    """Il divario e i valori per stazione in DUE regimi, sullo storico
+    pluriennale: tutte le notti contro le serene e calme.
+
+    PERCHE' LO STORICO E NON L'ESTATE CORRENTE. Il regime seleziona un terzo
+    scarso delle notti: su una singola estate restano poche decine di casi e
+    l'errore standard mangia il segnale (A4d lavora su 611 notti di sette
+    estati, di cui 82 ideali, ed e' per questo che regge). Mostrare il
+    confronto sull'estate in corso significherebbe mostrare rumore.
+
+    NOTTI COMPLETE. Si tengono solo le notti in cui TUTTE le stazioni
+    classificate hanno misurato: cosi' il confronto fra stazioni e' a parita'
+    di notti, e la media di classe non cambia denominatore in silenzio.
+    """
+    ids = [i for i in stations["urban"] + stations["rural"]]
+    st = storico[storico.data.dt.month.isin(mesi) & storico.idsensore.isin(ids)]
+    if st.empty:
+        return None
+
+    piv = st.pivot_table(index="data", columns="idsensore", values="min")
+    presenti = [i for i in ids if i in piv.columns]
+    piv = piv[presenti].dropna()
+    urb = [i for i in stations["urban"] if i in presenti]
+    rur = [i for i in stations["rural"] if i in presenti]
+    if len(piv) < 30 or not urb or not rur:
+        return None
+
+    # terzili sulle SOLE notti complete: e' l'insieme che si analizza
+    ideali = _notti_ideali(meteo.reindex(piv.index).dropna())
+    if len(ideali) < 10:
+        return None
+
+    def blocco(sotto: pd.DataFrame) -> dict:
+        gap = (sotto[urb].mean(axis=1) - sotto[rur].mean(axis=1))
+        media_st = sotto.mean()
+        mu, mr = media_st[urb].mean(), media_st[rur].mean()
+        # errore dalla dispersione FRA stazioni, come _station_gap_error
+        se_u = media_st[urb].std(ddof=1) / (len(urb) ** 0.5) if len(urb) > 1 else float("nan")
+        se_r = media_st[rur].std(ddof=1) / (len(rur) ** 0.5) if len(rur) > 1 else float("nan")
+        righe = []
+        for classe, gruppo, media_cl in (("urbana", urb, mu), ("rurale", rur, mr)):
+            for sid in gruppo:
+                righe.append({
+                    "id": str(sid),
+                    "nome": stations.get("nomi", {}).get(sid, str(sid)),
+                    "classe": classe,
+                    "min_media": _r(media_st[sid]),
+                    "scarto": _r(media_st[sid] - media_cl),
+                    "notti": int(len(sotto)),
+                })
+        return {"gap": _r(gap.mean()),
+                "err": _r((se_u ** 2 + se_r ** 2) ** 0.5),
+                "notti": int(len(sotto)),
+                # escursione fra le urbane: il numero di A4d, quello che si
+                # apre col regime; e' IL risultato, quindi si espone
+                "escursione_urbane": _r(media_st[urb].max() - media_st[urb].min(), 2),
+                "stazioni": righe}
+
+    anni = piv.index.year
+    return {
+        "periodo": f"{int(anni.min())}–{int(anni.max())}",
+        "tutte": blocco(piv),
+        "ideali": blocco(piv.loc[piv.index.isin(ideali)]),
+    }
+
+
+def _per_stazione(m: pd.DataFrame, stations: dict) -> list[dict]:
+    """Una riga per stazione: la sua minima media estiva e lo SCARTO dalla
+    media della propria classe.
+
+    Perche' serve: il divario di citta' (+3.1) e' la definizione canonica e
+    va tenuta, ma da sola nasconde il risultato piu' interessante — dentro
+    ogni classe le stazioni divergono (A4d: Brera +1.01 contro Zavattari
+    +0.22 nelle notti serene; A8b: Arconate fredda in ogni regime). Lo
+    spread E' il risultato, non il rumore attorno alla media.
+
+    Lo scarto e' calcolato sulla media di classe COME MEDIA DELLE STAZIONI
+    (non media giornaliera), cosi' gli scarti sommano a zero dentro la classe
+    e sono leggibili come "quanto questa stazione tira il gruppo".
+    """
+    nomi, note = stations.get("nomi", {}), stations.get("note", {})
+    righe = []
+    for classe, ids in (("urbana", stations["urban"]),
+                        ("rurale", stations["rural"])):
+        sub = m[m.idsensore.isin(ids)]
+        if sub.empty:
+            continue
+        per_st = sub.groupby("idsensore").agg(min_media=("min", "mean"),
+                                              notti=("min", "size"))
+        media_classe = per_st.min_media.mean()
+        for sid, r in per_st.iterrows():
+            righe.append({
+                "id": str(sid),
+                "nome": nomi.get(sid, str(sid)),
+                "classe": classe,
+                "min_media": _r(r.min_media),
+                "scarto": _r(r.min_media - media_classe),
+                "notti": int(r.notti),
+                **({"nota": note[sid]} if sid in note else {}),
+            })
+    return righe
+
+
 def _notti_tropicali(serie_min: pd.Series, soglia: float) -> int:
     """Conta le notti con minima >= soglia (eventi sommabili tra mesi)."""
     return int((serie_min >= soglia).sum())
@@ -83,13 +234,20 @@ def _notti_tropicali(serie_min: pd.Series, soglia: float) -> int:
 def build_air(recent: pd.DataFrame, storico: pd.DataFrame, stations: dict,
               slug: str, name: str,
               summer_months: tuple[int, ...] = (6, 7, 8), year: int = 2026,
-              min_giorni_mese: int = 25, notte_trop: float = 20.0) -> dict:
+              min_giorni_mese: int = 25, notte_trop: float = 20.0,
+              meteo: pd.DataFrame | None = None) -> dict:
     """Costruisce il pacchetto dati 'aria' per una città (source-agnostic).
 
     summer_months: i mesi che compongono l'estate (giu-lug-ago di default).
     Il confronto storico (rank/anomalia) usa la FINESTRA COMUNE: l'anno corrente,
     se incompleto, e' confrontato con gli anni passati troncati alla stessa
-    data di calendario (mele con mele)."""
+    data di calendario (mele con mele).
+
+    meteo: se fornito (da meteo_notturno), si calcola ANCHE il regime delle
+    notti serene e calme. E' il risultato di A4d reso interattivo: mediando
+    su tutte le notti la differenziazione fra le urbane si spegne (escursione
+    0.42), nel regime ideale si apre (0.89). La media su tutto NON e' il
+    fenomeno: e' il fenomeno diluito."""
     mesi = tuple(summer_months)
 
     # --- finestra recente: aggregazione urbano vs rurale su TUTTA l'estate ---
@@ -180,6 +338,16 @@ def build_air(recent: pd.DataFrame, storico: pd.DataFrame, stations: dict,
         notti_anno = _notti_tropicali(
             ref.loc[ref.anno == year, "min"], notte_trop)
 
+    # --- regimi: il confronto sullo STORICO pluriennale ---------------------
+    # Non sull'estate corrente: il regime tiene un terzo scarso delle notti, e
+    # su una sola estate (per giunta incompleta) restano poche decine di casi.
+    regimi = None
+    if meteo is not None:
+        try:
+            regimi = _confronto_regimi(storico, stations, meteo, mesi)
+        except Exception as e:            # il regime e' un di piu': non blocca
+            print(f"[aria] regimi non calcolati ({type(e).__name__}: {e})")
+
     return {
         "slug": slug, "name": name,
         "summer_months": list(mesi), "year": year,
@@ -199,6 +367,11 @@ def build_air(recent: pd.DataFrame, storico: pd.DataFrame, stations: dict,
             per_anno.get(year, {}).get("completo", False)),
         "daily": daily_list,
         "storico": storico_list,
+        # una riga per stazione: di cosa e' fatto il divario di citta'
+        "stazioni": _per_stazione(m, stations),
+        # tutte le notti contro le serene e calme, sullo storico pluriennale
+        # (None se manca il meteo o se lo storico e' troppo corto)
+        "regimi": regimi,
     }
 
 def export_air(air: dict, out_dir: str = "web_data") -> str:
@@ -430,8 +603,17 @@ if __name__ == "__main__":
     else:
         print("recent VUOTO")
 
+
+
+    anni = sorted(storico.data.dt.year.unique())
+    try:
+        meteo = meteo_notturno(45.40, 9.15, int(anni[0]), int(anni[-1]))
+    except Exception as e:
+        print(f"[aria] meteo non disponibile ({e}); niente regimi")
+        meteo = None
     air = build_air(recent, storico, stations, slug=_slug(citta), name=citta,
-                    summer_months=(6, 7, 8))
+                    summer_months=(6, 7, 8), meteo=meteo)
+
     path = export_air(air)
 
     # composizione effettiva del mese: chi contribuisce al divario

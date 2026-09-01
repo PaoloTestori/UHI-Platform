@@ -39,3 +39,58 @@ export async function getAir(slug) {
     return null;                          // host SPA che ha servito HTML, non JSON
   }
 }
+// ---------------------------------------------------------------------------
+// DA AGGIUNGERE IN FONDO A api.js (sostituisce la versione precedente)
+//
+// Il ramo storico vive in data/storico/: un manifest, una serie e tre PNG per
+// anno (corretta, grezza, copertura). Stessa logica del resto del file — la
+// piattaforma e' statica, quindi sono file precalcolati e non chiamate vive.
+//
+// Sullo statico un file assente NON da' 404: il dev server di Vite (e molti
+// host con fallback SPA) risponde 200 servendo index.html. Il JSON.parse
+// fallisce allora con "Unexpected token '<'", che non dice niente a chi legge.
+// Qui il caso si riconosce e si spiega — la stessa cautela che getAir applica
+// gia' al file dell'aria.
+// ---------------------------------------------------------------------------
+
+// URL di un overlay annuale. `modo` e' "corretta" | "grezza" | "copertura".
+export const storicoUrl = (anno, modo) =>
+  `${BASE}data/storico/${anno}_${modo}.png`;
+
+// Confine comunale + anello, in gradi. Scritto da maschera_zona.py.
+export const confiniUrl = () => `${BASE}data/storico/comune.geojson`;
+
+// Le stazioni ARPA del ramo aria (posizione e classe), per lo strato "Aria".
+export async function getStazioni() {
+  return leggiJson(`${BASE}data/storico/stazioni.json`, "stazioni aria");
+}
+
+// Griglia dei valori di un anno, per la lettura al clic. Si scarica al primo
+// clic su quell'anno e poi resta in stato, come il profilo orario dell'aria.
+export async function getValori(anno) {
+  return leggiJson(`${BASE}data/storico/${anno}_valori.json`,
+                   `valori ${anno}`);
+}
+
+async function leggiJson(url, cosa) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${cosa} non trovato (HTTP ${r.status})`);
+  const testo = await r.text();
+  if (testo.trimStart().startsWith("<")) {
+    throw new Error(
+      `${cosa} assente: il server ha risposto con una pagina HTML. ` +
+      `Copia i file di storico/web/ in public/data/storico/.`
+    );
+  }
+  return JSON.parse(testo);
+}
+
+// Manifest e serie insieme: servono sempre entrambi e sono due file piccoli,
+// quindi una richiesta parallela sola invece di due useEffect in cascata.
+export async function getStorico() {
+  const [manifest, serie] = await Promise.all([
+    leggiJson(`${BASE}data/storico/manifest.json`, "manifest storico"),
+    leggiJson(`${BASE}data/storico/serie.json`, "serie storica"),
+  ]);
+  return { manifest, serie };
+}

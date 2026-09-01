@@ -251,6 +251,26 @@ body {
   cursor: pointer;
 }
 .toggle:hover { background: #f6f4f1; }
+/* l'anno grande sopra il cursore: tabular-nums evita che la riga
+   "salti" mentre scorri, perché le cifre hanno tutte la stessa larghezza */
+.slider-anno {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 1.6rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #14181d;
+  min-width: 9rem;
+}
+.slider-anno input { width: 100%; }
+
+/* stato premuto: aggiunge solo il contrasto, eredita il resto da .toggle */
+.toggle.attivo {
+  background: #14181d;
+  color: #fff;
+  border-color: #14181d;
+}
 
 /* barra della legenda + cursore sul valore cliccato */
 .legend-bar { height: 9px; border-radius: 2px; position: relative; }
