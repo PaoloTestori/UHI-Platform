@@ -31,3 +31,5 @@ uhi-frontend/.vite/
 
 # --- macOS ---
 .DS_Store
+# eccezione: gli entry point di Vite non sono mappe folium
+!uhi-frontend/*.html

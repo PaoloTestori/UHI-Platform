@@ -1,0 +1,263 @@
+{
+  "nota": "due linee sullo stesso grafico: la LST assoluta sale, la SUHII no. E' la ragione per cui i due prodotti non sono intercambiabili.",
+  "punti": [
+    {
+      "anno": 1984,
+      "lst": 38.64,
+      "suhii": 4.85,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 1985,
+      "lst": 40.55,
+      "suhii": 6.56,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 1986,
+      "lst": 41.48,
+      "suhii": 7.3,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 1987,
+      "lst": 42.7,
+      "suhii": 7.03,
+      "verdetto": "sottile"
+    },
+    {
+      "anno": 1988,
+      "lst": 40.86,
+      "suhii": 7.84,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 1989,
+      "lst": 38.21,
+      "suhii": 8.68,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 1990,
+      "lst": 39.19,
+      "suhii": 5.66,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 1991,
+      "lst": 40.23,
+      "suhii": 6.61,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 1992,
+      "lst": 38.53,
+      "suhii": 5.95,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 1993,
+      "lst": 40.82,
+      "suhii": 5.05,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 1994,
+      "lst": 43.34,
+      "suhii": 6.99,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 1995,
+      "lst": 40.31,
+      "suhii": 5.75,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 1996,
+      "lst": 38.97,
+      "suhii": 6.38,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 1997,
+      "lst": 37.91,
+      "suhii": 6.26,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 1998,
+      "lst": 38.82,
+      "suhii": 7.29,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 1999,
+      "lst": 39.68,
+      "suhii": 7.3,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 2000,
+      "lst": 39.22,
+      "suhii": 6.15,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 2001,
+      "lst": 40.99,
+      "suhii": 6.75,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 2002,
+      "lst": 40.88,
+      "suhii": 6.56,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 2003,
+      "lst": 44.42,
+      "suhii": 6.08,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 2004,
+      "lst": 42.09,
+      "suhii": 8.33,
+      "verdetto": "sottile"
+    },
+    {
+      "anno": 2005,
+      "lst": 41.0,
+      "suhii": 7.12,
+      "verdetto": "sottile"
+    },
+    {
+      "anno": 2006,
+      "lst": 42.18,
+      "suhii": 4.47,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 2007,
+      "lst": 43.85,
+      "suhii": 7.5,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 2008,
+      "lst": 40.73,
+      "suhii": 6.47,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 2009,
+      "lst": 40.33,
+      "suhii": 5.5,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 2010,
+      "lst": 42.15,
+      "suhii": 8.45,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 2011,
+      "lst": 41.09,
+      "suhii": 6.33,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 2012,
+      "lst": 41.14,
+      "suhii": 5.15,
+      "verdetto": "sottile"
+    },
+    {
+      "anno": 2013,
+      "lst": 43.77,
+      "suhii": 6.94,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 2014,
+      "lst": 40.58,
+      "suhii": 7.66,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 2015,
+      "lst": 44.75,
+      "suhii": 7.56,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 2016,
+      "lst": 42.28,
+      "suhii": 7.71,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 2017,
+      "lst": 43.38,
+      "suhii": 6.88,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 2018,
+      "lst": 44.07,
+      "suhii": 8.12,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 2019,
+      "lst": 43.95,
+      "suhii": 5.74,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 2020,
+      "lst": 41.08,
+      "suhii": 7.52,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 2021,
+      "lst": 47.29,
+      "suhii": 7.47,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 2022,
+      "lst": 49.28,
+      "suhii": 3.89,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 2023,
+      "lst": 47.88,
+      "suhii": 6.9,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 2024,
+      "lst": 43.51,
+      "suhii": 6.73,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 2025,
+      "lst": 43.9,
+      "suhii": 6.84,
+      "verdetto": "annuale"
+    },
+    {
+      "anno": 2026,
+      "lst": 45.49,
+      "suhii": 6.21,
+      "verdetto": "annuale"
+    }
+  ]
+}

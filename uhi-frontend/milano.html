@@ -1,0 +1,26 @@
+<!doctype html>
+<!--
+  milano.html — secondo entry point di Vite, accanto a index.html.
+  Vite serve ogni .html nella radice: la vecchia piattaforma resta su "/",
+  questa vive su /milano.html. Per la build serve la riga in vite.config.js.
+-->
+<html lang="it">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Milano — l'isola di calore urbana</title>
+
+    <!-- IBM Plex: una famiglia, tre mestieri. Condensed per il numero grande
+         (silhouette stretta), Sans per il testo, Mono per TUTTO cio' che e'
+         misurato — il monospaziato qui non e' vezzo grafico ma lettura di
+         strumento, e tiene le cifre allineate mentre scorri gli anni. -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap"
+          rel="stylesheet" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/milano.jsx"></script>
+  </body>
+</html>
