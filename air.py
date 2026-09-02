@@ -82,6 +82,45 @@ def _station_gap_error(df: pd.DataFrame, stations: dict) -> float:
     return float((su ** 2 + sr ** 2) ** 0.5)
 
 
+# Range fisico per una temperatura dell'aria in Pianura Padana. Serve a
+# fermare le SENTINELLE: ARPA marca i dati mancanti con -999, e i CSV per
+# stazione scaricati dal portale le contengono a migliaia (giorni senza
+# misura, e sempre il giorno dopo l'ultimo disponibile). Estremi ESCLUSI:
+# un minimo esattamente -30.0 e' un residuo di sentinella tagliata, non una
+# misura.
+MIN_FISICO, MAX_FISICO = -30.0, 45.0
+
+
+def _guardia_fisica(df: pd.DataFrame, etichetta: str) -> pd.DataFrame:
+    """Toglie le righe fisicamente impossibili, dicendo quante e di chi.
+
+    PERCHE' QUI E NON NEL FILE. La regola del range fisico e' gia' in uso sul
+    ramo orario, ma viveva solo nello script che costruisce i CSV: bastava
+    rigenerarli in un altro modo e le sentinelle rientravano. Una sentinella
+    a -999 dentro una media di classe sposta il divario di decine di gradi e
+    il risultato resta plausibile abbastanza da non farsi notare (e' successo:
+    divario notturno +17.6 invece di +2.6). La difesa va dove i dati passano
+    SEMPRE, non dove passano una volta.
+    """
+    col = [c for c in ("mean", "min", "max") if c in df.columns]
+    if not col:
+        return df
+    ok = df[col].apply(
+        lambda s: pd.to_numeric(s, errors="coerce")
+                    .between(MIN_FISICO, MAX_FISICO, inclusive="neither")
+    ).all(axis=1)
+    fuori = df[~ok]
+    if len(fuori):
+        print(f"[aria] {etichetta}: scartate {len(fuori)} righe fuori dal "
+              f"range fisico ({MIN_FISICO:+.0f}/{MAX_FISICO:+.0f} °C)")
+        per = fuori.groupby(fuori.get("nomestazione", fuori.idsensore)).size()
+        for nome, n in per.sort_values(ascending=False).head(8).items():
+            print(f"        {nome}: {n}")
+        if len(per) > 8:
+            print(f"        ... e altre {len(per) - 8} stazioni")
+    return df[ok]
+
+
 def meteo_notturno(lat: float, lon: float, anno_da: int,
                    anno_a: int | None = None,
                    notte_utc: tuple[int, int] = (19, 4)) -> pd.DataFrame:
@@ -249,6 +288,11 @@ def build_air(recent: pd.DataFrame, storico: pd.DataFrame, stations: dict,
     0.42), nel regime ideale si apre (0.89). La media su tutto NON e' il
     fenomeno: e' il fenomeno diluito."""
     mesi = tuple(summer_months)
+
+    # guardia di plausibilita' PRIMA di qualunque media: una sentinella -999
+    # dentro una media di classe non fa rumore, fa un risultato sbagliato
+    recent = _guardia_fisica(recent, "recent")
+    storico = _guardia_fisica(storico, "storico")
 
     # --- finestra recente: aggregazione urbano vs rurale su TUTTA l'estate ---
     m = recent[recent.data.dt.month.isin(mesi) & (recent.data.dt.year == year)]
