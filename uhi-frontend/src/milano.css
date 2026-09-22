@@ -103,16 +103,20 @@
 .zona + .zona { border-top: 1px solid var(--filo); }
 .zona-lettura { background: var(--grafite-850); }
 .zona-piede { margin-top: auto; }
-/* su schermi bassi la nota si accorcia prima di far scorrere la colonna:
-   il comando per scendere ai grafici deve restare raggiungibile senza
-   scrollare la colonna stessa. */
+/* con la nota a pie' di colonna commentata (MappaMilano.jsx) la zona resta
+   vuota negli strati senza il bottone "vai giu'": senza questa riga
+   resterebbe una striscia vuota con la sua riga di bordo. */
+.zona-piede:empty { display: none; }
+/* su schermi bassi si stringe lo spazio (padding, un filo di carattere),
+   non il testo: una nota troncata a meta' frase con puntini che non
+   portano a niente e' peggio di uno scroll in piu' per arrivare al
+   comando sotto — e la colonna scorre gia' (overflow-y: auto, qui sopra).
+   Prima qui c'era anche un -webkit-line-clamp:2 sulla .nota: tagliava
+   proprio le frasi con il confronto fra domini e quella sulla scala
+   condivisa con lo strato Storico — il contenuto che conta di piu'. */
 @media (max-height: 780px) {
   .zona { padding: calc(var(--u) * 2.5) calc(var(--u) * 5); }
   .descrizione { font-size: 0.76rem; }
-  .nota {
-    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
 }
 
 .occhiello {
@@ -131,6 +135,7 @@
   font-size: 1.45rem;
   line-height: 1.1;
   letter-spacing: -0.01em;
+  text-align: center;                    /* il titolo di ogni strato, al centro */
 }
 
 .descrizione {
@@ -139,6 +144,10 @@
   line-height: 1.45;
   color: var(--avorio-70);
 }
+/* l'invito finale ("Scegli cosa guardare qui sotto."), un po' staccato dal
+   testo sopra: e' uno <span> e non un <p> perche' sta DENTRO il <p> della
+   descrizione, e un paragrafo dentro un paragrafo l'HTML non lo ammette */
+.descrizione .invito { display: block; margin-top: calc(var(--u) * 2.5); }
 
 /* ============================================================== i comandi */
 .strati { display: flex; gap: 1px; background: var(--filo); border: 1px solid var(--filo); }
@@ -178,6 +187,10 @@
   color: var(--avorio-70);
 }
 .sottocifra b { color: var(--avorio); font-weight: 500; }
+/* la riga dei conti del modello (celle · termini · avanzo tipico): staccata
+   dalla frase sopra e un po' piu' grande, perche' sono i numeri da leggere */
+.sottocifra .conti { display: block; margin-top: calc(var(--u) * 3); font-size: 0.9rem; }
+.sottocifra .conti .gruppo { white-space: nowrap; }   /* "avanzo tipico 0,69 °C" resta unito */
 .avviso { color: var(--ambra); }
 
 .opacita {
@@ -347,3 +360,49 @@
 @media (prefers-reduced-motion: reduce) {
   .bottone, .colonna, .linguetta { transition: none; }
 }
+
+/* ── strato Forma ─────────────────────────────────────────────────────────
+   Quattro strati invece di tre: nella colonna da 368 px i bottoni pieni
+   andrebbero a capo, quindi qui solo il testo si stringe. Il resto della
+   regola — inversione carta/inchiostro per l'attivo, nessun accento
+   colorato — non cambia: il colore appartiene ai dati. */
+.strati.quattro .bottone {
+  font-size: 0.72rem;
+  padding-inline: calc(var(--u) * 1);
+}
+
+/* La famiglia di viste si annuncia con una parola, non con un colore. */
+.etichetta-gruppo {
+  margin: calc(var(--u) * 3) 0 calc(var(--u) * 1.5);
+  font-size: 0.66rem;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--avorio-40);
+}
+
+.strati.sottostrati .bottone {
+  font-size: 0.72rem;
+  padding: calc(var(--u) * 1.5) calc(var(--u) * 1);
+}
+
+/* Nel popup della Forma i tre numeri del modello stanno incolonnati: letti
+   uno sotto l'altro si confrontano, messi in fila si sommano per sbaglio. */
+.popup-conti {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 1px calc(var(--u) * 2);
+  margin-bottom: calc(var(--u) * 1.5);
+}
+
+.popup-conti span { color: var(--avorio-40); font-size: 0.74rem; }
+.popup-conti b { text-align: right; font-weight: 600; }
+/* ================================================== zoom, in tono con tutto */
+.leaflet-bar, .leaflet-touch .leaflet-bar {
+  border: 1px solid var(--filo); border-radius: 0; box-shadow: none;
+}
+.leaflet-bar a, .leaflet-bar a:first-child, .leaflet-bar a:last-child {
+  background: var(--grafite-900); color: var(--avorio-70);
+  border-bottom-color: var(--filo); border-radius: 0;
+}
+.leaflet-bar a:hover { background: var(--grafite-850); color: var(--avorio); }
+.leaflet-bar a.leaflet-disabled { background: var(--grafite-900); color: var(--avorio-40); }

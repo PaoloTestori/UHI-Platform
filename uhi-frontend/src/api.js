@@ -94,3 +94,28 @@ export async function getStorico() {
   ]);
   return { manifest, serie };
 }
+// ---------------------------------------------------------------------------
+// Lo strato MORFOLOGIA: il modello della forma urbana sulla LST diurna.
+//
+// Sei viste, un manifest e una griglia di valori — la stessa struttura del
+// ramo storico, con una differenza: le sei griglie stanno in UN file solo,
+// perche' il popup le mostra tutte insieme e scaricarle separate vorrebbe
+// dire sei richieste per un clic. Scritto da export_morfologia.py.
+// ---------------------------------------------------------------------------
+
+// URL di una vista. `vista` e' l'id del manifest: osservata | prevista |
+// avanzo | svf | lambda_p | ndvi.
+export const morfologiaUrl = (vista) =>
+  `${BASE}data/storico/morf_${vista}.png`;
+
+// Manifest: riquadro, scale di colore per vista, numeri del modello.
+export async function getMorfologia() {
+  return leggiJson(`${BASE}data/storico/morfologia.json`, "manifest morfologia");
+}
+
+// Le sei griglie per la lettura al clic. Si scarica al primo clic e resta in
+// stato, come <anno>_valori.json per lo storico.
+export async function getMorfologiaValori() {
+  return leggiJson(`${BASE}data/storico/morfologia_valori.json`,
+                   "valori morfologia");
+}
