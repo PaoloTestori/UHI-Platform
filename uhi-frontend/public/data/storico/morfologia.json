@@ -21,7 +21,7 @@
   "avanzo_sd": 1.272,
   "avanzo_tipico": 0.686,
   "avanzo_limite": 3.0,
-  "avanzo_oltre_limite": 0.0289,
+  "avanzo_oltre_limite": 0.0288,
   "lst_fuori_scala": 0.0004,
   "lst_scala_da": "manifest dello Storico",
   "confronto_b1": {

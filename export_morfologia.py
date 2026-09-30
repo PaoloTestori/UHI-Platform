@@ -107,31 +107,37 @@ MARGINE = 2                      # celle di aria attorno al riquadro utile
 
 AVANZO = divergente()
 
+# Le descrizioni sono quelle scritte a mano in
+# uhi-frontend/public/data/storico/morfologia.json (22 settembre), copiate
+# qui parola per parola il 30 settembre: cosi' rilanciare lo script e
+# ricopiare i file non le cancella piu'.
 VISTE = [
     dict(id="osservata", famiglia="modello", eti="Osservata", dominio="misura",
          col="lst", cmap="inferno", unita="°C", nd=1,
-         desc="La superficie com'è: mediana delle estati riportata "
-              "alle 10.12 UTC. Tutto il comune."),
+         desc="La temperatura superficiale terrestre(LST) (mediana sulle "
+              "estati riportata alle 10.12 UTC)"),
     dict(id="prevista", famiglia="modello", eti="Prevista", dominio="modello",
          col="previsto", cmap="inferno", unita="°C", nd=1,
-         desc="Quello che il modello spiega. Stessa scala dell'osservata: "
-              "le due si confrontano a occhio."),
+         desc="La temperatura prevista dal modello a partire da forma, verde "
+              "e posizione (stessa scala dell'osservata)."),
     dict(id="avanzo", famiglia="modello", eti="Avanzo", dominio="modello",
          col="residuo", cmap=AVANZO, unita="°C", nd=1, divergente=True,
-         desc="Osservata meno prevista. Dove il colore si spegne il modello "
-              "ci prende; dove si accende manca qualcosa."),
+         desc="La differenza fra osservata e prevista: arancione dove fa più "
+              "caldo del previsto, blu dove fa più fresco, grigio dove il "
+              "modello ci prende."),
     dict(id="svf", famiglia="variabili", eti="Cielo (SVF)", dominio="misura",
          col="svf", cmap=sequenziale("svf"), unita="", nd=2,
-         desc="Quanta volta celeste vede la cella: 1 è campo aperto, "
-              "0,3 è un canyon del centro storico."),
+         desc="Quanta volta celeste vede la cella: 1 è campo aperto, 0,1 è "
+              "un canyon urbano del centro storico."),
     dict(id="lambda_p", famiglia="variabili", eti="Costruito (λp)",
          dominio="misura", col="lambda_p", cmap=sequenziale("lambda_p"),
          unita="", nd=2,
-         desc="Frazione di cella coperta da edifici, vista dall'alto. "
-              "Zero nei parchi — che è una misura, non un dato mancante."),
+         desc="Quanto è costruita ogni cella: 0 = nessun edificio, "
+              "0,5 = metà cella."),
     dict(id="ndvi", famiglia="variabili", eti="Verde (NDVI)", dominio="misura",
          col="ndvi", cmap=sequenziale("ndvi"), unita="", nd=2,
-         desc="Indice di vegetazione estivo: alto dove la clorofilla c'è."),
+         desc="Indice di vegetazione normalizzato: 0,1 su asfalto e cemento, "
+              "0,7-1 nei parchi. Misurato d'estate, dal satellite."),
 ]
 
 

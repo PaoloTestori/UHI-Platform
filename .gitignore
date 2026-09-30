@@ -33,9 +33,10 @@ uhi-frontend/.vite/
 .DS_Store
 # eccezione: gli entry point di Vite non sono mappe folium
 !uhi-frontend/*.html
-  DBT_2020/
-  storico/
-  analisi/*.gpkg
-  analisi/*.csv.gz
-  analisi/*.pgw
-  analisi/*.qgz
+DBT_2020/
+storico/
+analisi/*.gpkg
+analisi/*.csv.gz
+analisi/*.pgw
+analisi/*.qgz
+alberi_milano/

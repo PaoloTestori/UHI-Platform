@@ -75,8 +75,13 @@ EPSG = 32632
 PORZIONE = "01"
 H_MINIMA = 1.0
 
-RISOLUZIONE = 4.0        # m per pixel del modello di superficie
-DIREZIONI = 16           # azimut equispaziati
+# I valori predefiniti sono quelli del file che usano B1 e la piattaforma
+# (analisi/svf_100m.csv.gz: 2 m e 32 direzioni), trovati il 29 settembre
+# rifacendo il conto. Prima qui c'erano 4 m e 16 direzioni, e lanciare lo
+# script senza opzioni dava uno SVF diverso da quello in uso. Da adesso
+# ogni giro scrive i suoi parametri in analisi/svf_100m.json.
+RISOLUZIONE = 2.0        # m per pixel del modello di superficie
+DIREZIONI = 32           # azimut equispaziati
 RAGGIO = 150.0           # m: distanza massima di ricerca dell'orizzonte
 
 
@@ -434,6 +439,20 @@ def main(percorso: str, res: float, direzioni: int, raggio: float,
     print(f"  {gpkg} · le stesse celle come quadrati "
           f"({gpkg.stat().st_size / 1e6:.1f} MB)   (per QGIS: trascinalo "
           f"dentro)")
+    # I parametri accanto al risultato: senza, fra un mese nessuno sa piu'
+    # con che ricetta e' stato fatto il file (e' successo: debito A4).
+    import datetime as dt
+    par = FUORI / "svf_100m.json"
+    par.write_text(json.dumps({
+        "script": "svf.py",
+        "calcolato": dt.datetime.now().isoformat(timespec="seconds"),
+        "risoluzione_m": res, "direzioni": direzioni, "raggio_m": raggio,
+        "volumi": {"file": Path(percorso).name, "porzione": PORZIONE,
+                   "altezza_minima_m": H_MINIMA, "esclusi": "EDI_MIN"},
+        "osservatori": "solo pixel di suolo, a quota zero",
+        "terreno": "piatto",
+    }, indent=2, ensure_ascii=False))
+    print(f"  {par} · i parametri di questo giro")
     print("\n  si unisce alla morfologia e alla risposta su (riga, colonna).")
 
 
